@@ -4,7 +4,9 @@ export const helpListener = () => {
   return bot.command('help', (ctx) =>
     ctx.reply(
       [
-        'Simply forward any messages that include telegram invite links and the bot is going to do its job',
+        'Send or forward me any messages that contain links (in the text, a caption, or behind a word).',
+        'I keep one copy of each new link and delete everything else.',
+        'Big batches are processed gradually to respect Telegram limits.',
       ].join('\n')
     )
   )

@@ -1,6 +1,18 @@
+import mongoose from 'mongoose'
 import { bot } from '../lib/bot'
+import { limiter } from '../telegram/install-rate-limiter'
 
 export const processTerminateListener = () => {
-  process.once('SIGINT', () => bot.stop('SIGINT'))
-  process.once('SIGTERM', () => bot.stop('SIGTERM'))
+  const shutdown = (signal: string) => async () => {
+    bot.stop(signal)
+    const dropped = limiter.stop()
+    if (dropped) console.warn(`[shutdown] ${dropped} queued Telegram call(s) dropped`)
+    await mongoose.disconnect().catch(() => {})
+    process.exit(0)
+  }
+  process.once('SIGINT', shutdown('SIGINT'))
+  process.once('SIGTERM', shutdown('SIGTERM'))
+
+  // log instead of crashing: a crash loop (restart → burst of calls) is itself risky
+  process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]', reason))
 }

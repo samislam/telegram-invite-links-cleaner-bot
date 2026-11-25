@@ -1,70 +1,102 @@
-import { bot } from '../lib/bot'
-import { env } from '../service/validate-env'
+import type { Telegram } from 'telegraf'
+import { env, cleanGroupIds } from '../service/validate-env'
 import ProcessedLink from '../db/links.schema'
-import type { TextListener } from '../utils/register-text-listeners'
+import { extractLinks, type ExtractedLink } from '../links/links'
+import { requestDelete } from '../telegram/batched-deleter'
+import {
+  getContent,
+  isCommand,
+  isContentMessage,
+  type MessageListener,
+} from '../utils/register-message-listeners'
 
-// helper to normalize links (strip protocol + trailing slash)
-const normalizeLink = (link: string) =>
-  link
-    .replace(/^https?:\/\//i, '') // drop http:// or https://
-    .replace(/\/$/, '') // drop trailing slash
-    .replace(/[\s"'”’]+$/g, '') // drop trailing spaces, quotes, curly quotes
+interface Claim {
+  id: unknown
+  link: ExtractedLink
+}
 
-export const decoupleListener: TextListener = async (ctx) => {
+const isDuplicateKeyError = (err: unknown) => (err as { code?: number })?.code === 11000
+
+/**
+ * Cleans a chat: every NEW link in a message is re-posted by the bot as its own message, then the
+ * original message is deleted. Duplicates and messages without links are just deleted.
+ *
+ * Safety: the original is deleted only after all its new links were posted; if any post fails,
+ * the original is kept (so nothing is lost) and the failed links are released for a retry.
+ */
+export const decoupleListener: MessageListener = async (ctx) => {
+  const msg = ctx.message
   const chatId = ctx.chat.id
-  const messageId = ctx.message.message_id
-  const messageText = ctx.message.text || ''
 
-  const username = ctx.from.username || null
-  const userId = ctx.from.id || null
+  // groups are only cleaned when explicitly allowed — otherwise the bot would wipe every
+  // message in any group it's admin in
+  if (ctx.chat.type !== 'private' && !cleanGroupIds.has(chatId)) return
+  if (!isContentMessage(msg) || isCommand(msg)) return
 
-  // matches t.me/... with optional http(s)://, stopping at a word boundary
-  const inviteLinkRegex = /(?:https?:\/\/)?t\.me\/(?:\+[\w\d]+|[\w\d]+|addlist\/[\w\d]+)/gi
-  // matches URLs like example.com, www.example.org/page, with optional http(s):// and query
-  const anyLinkRegex = /(?:https?:\/\/)?[A-Za-z0-9.-]+\.[A-Za-z]{2,6}(?:\/\S*)?/gi
+  const links = extractLinks(getContent(msg), { onlyJoinLinks: env.ONLY_JOIN_LINKS })
 
-  const linkRegex = env.ONLY_JOIN_LINKS ? inviteLinkRegex : anyLinkRegex
-  const found = messageText.match(linkRegex)
-
-  if (found) {
-    const uniqueLinks: string[] = []
-
-    for (const rawLink of found) {
-      const link = normalizeLink(rawLink)
-
-      const isDuplicate = await ProcessedLink.exists({ chatId, link })
-      if (isDuplicate) continue
-
-      uniqueLinks.push(rawLink)
-      // reply with the original formatting
-      const sentMessage = await ctx.reply(rawLink)
-
-      // save the normalized link
-      await new ProcessedLink({
-        chatId,
-        link,
-        username,
-        userId,
-        messageId: sentMessage.message_id,
-      }).save()
-    }
-
-    // optional log for duplicates
-    const duplicates = found.filter((l) => !uniqueLinks.includes(l))
-    if (duplicates.length) {
-      console.log('Duplicate links detected:', duplicates)
-    }
-  }
-
-  // always delete the original
+  // atomically claim each link (unique index) — no exists()/save() race between messages
+  const claims: Claim[] = []
   try {
-    await bot.telegram.deleteMessage(chatId, messageId)
+    for (const link of links) {
+      try {
+        const doc = await ProcessedLink.create({
+          chatId,
+          link: link.key,
+          display: link.display,
+          username: ctx.from?.username ?? null,
+          userId: ctx.from?.id ?? null,
+          messageId: null,
+        })
+        claims.push({ id: doc._id, link })
+      } catch (err) {
+        if (!isDuplicateKeyError(err)) throw err
+      }
+    }
   } catch (err) {
-    console.error(`Failed to delete message ${messageId}:`, err)
+    // DB trouble: release what we claimed and leave the original message alone
+    await ProcessedLink.deleteMany({ _id: { $in: claims.map((c) => c.id) } }).catch(() => {})
+    console.error(`[clean] DB error in chat ${chatId}, message kept:`, err)
+    return
   }
 
-  // if no links at all, you can log it
-  if (!found) {
-    console.log('No invite links found. Deleted message.')
-  }
+  // don't await: delivery is paced by the rate limiter and may take a while
+  void deliver(ctx.telegram, chatId, msg.message_id, claims)
+}
+
+async function deliver(telegram: Telegram, chatId: number, originalId: number, claims: Claim[]) {
+  // all sends enter the chat's FIFO queue at once → posted in order, paced
+  const results = await Promise.allSettled(
+    claims.map((c) => telegram.sendMessage(chatId, c.link.display))
+  )
+
+  let failed = 0
+  await Promise.all(
+    results.map(async (result, i) => {
+      const claim = claims[i]!
+      try {
+        if (result.status === 'fulfilled') {
+          await ProcessedLink.updateOne({ _id: claim.id }, { messageId: result.value.message_id })
+        } else {
+          failed++
+          await ProcessedLink.deleteOne({ _id: claim.id })
+          console.error(`[clean] could not post ${claim.link.display}: ${String(result.reason)}`)
+        }
+      } catch (err) {
+        console.error('[clean] DB error while recording delivery:', err)
+      }
+    })
+  )
+
+  if (failed === 0) requestDelete(telegram, chatId, originalId)
+  else console.warn(`[clean] kept message ${originalId} in ${chatId}: ${failed} link(s) not posted`)
+}
+
+/**
+ * Claims left without a bot message (process stopped mid-delivery) are released at startup. Their
+ * original messages were never deleted, so the user can simply resend them.
+ */
+export const releaseStaleClaims = async () => {
+  const { deletedCount } = await ProcessedLink.deleteMany({ messageId: null })
+  if (deletedCount) console.log(`[clean] released ${deletedCount} undelivered link claim(s)`)
 }

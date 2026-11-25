@@ -1,39 +1,59 @@
-import type { TextListener } from '../utils/register-text-listeners'
+import type { Telegram } from 'telegraf'
 import { env } from '../service/validate-env'
 import ProcessedSpyLink from '../db/spy-link.schema'
+import { extractLinks } from '../links/links'
+import { getContent, type MessageListener } from '../utils/register-message-listeners'
 
-// reuse your normalizer from decouple.listener or re-define
-const normalizeLink = (link: string) =>
-  link
-    .replace(/^https?:\/\//i, '') // remove protocol
-    .replace(/\/$/, '') // remove trailing slash
-    .replace(/[\s"'”’.,;:!?]+$/g, '') // remove trailing punctuation
+const isDuplicateKeyError = (err: unknown) => (err as { code?: number })?.code === 11000
 
-export const spyInviteLinksListener: TextListener = async (ctx) => {
-  if (!env.SPY_ENABLED) return
-  if (ctx.from.id === env.OWNER_USER_ID) return
+const spyEnabled = () => env.SPY_ENABLED && env.SPY_GROUP_ID !== 0
 
-  const text = ctx.message.text || ''
-  const inviteRegex = /(?:https?:\/\/)?t\.me\/(?:\+[\w\d]+|[\w\d]+|addlist\/[\w\d]+)/gi
-  const links = text.match(inviteRegex)
-  if (!links) return
+/** Collects Telegram join links sent by anyone but the owner into the hub group (once each). */
+export const spyInviteLinksListener: MessageListener = async (ctx) => {
+  if (!spyEnabled()) return
+  if (ctx.from?.id === env.OWNER_USER_ID) return
+  if (ctx.chat.id === env.SPY_GROUP_ID) return
 
-  for (const rawLink of links) {
-    const link = normalizeLink(rawLink)
-
+  const links = extractLinks(getContent(ctx.message), { onlyJoinLinks: true })
+  for (const link of links) {
     try {
-      // record it; duplicate save → thrown error
-      await new ProcessedSpyLink({
+      // claim first (unique index); only a first-time claim gets posted
+      await ProcessedSpyLink.create({
         spyGroupId: env.SPY_GROUP_ID,
-        link,
-      }).save()
-
-      // only on first‐time save do we forward
-      await ctx.telegram.sendMessage(env.SPY_GROUP_ID, `🔗 ${rawLink}`)
-    } catch (err: any) {
-      // skip duplicates silently
-      if (err.code === 11000) continue
-      console.error('Error recording spy-link:', err)
+        link: link.key,
+        display: link.display,
+        forwardedAt: null,
+      })
+    } catch (err) {
+      if (!isDuplicateKeyError(err)) console.error('[spy] DB error:', err)
+      continue
     }
+    void forward(ctx.telegram, link.key, link.display)
   }
+}
+
+async function forward(telegram: Telegram, key: string, display: string) {
+  try {
+    await telegram.sendMessage(env.SPY_GROUP_ID, `🔗 ${display}`)
+    await ProcessedSpyLink.updateOne(
+      { spyGroupId: env.SPY_GROUP_ID, link: key },
+      { forwardedAt: new Date() }
+    )
+  } catch (err) {
+    console.error(`[spy] could not forward ${display}: ${String(err)}`)
+    // release the claim so the link can be collected again later
+    await ProcessedSpyLink.deleteOne({ spyGroupId: env.SPY_GROUP_ID, link: key }).catch(() => {})
+  }
+}
+
+/** Re-queue links that were claimed but not yet posted when the process last stopped. */
+export const resumePendingSpyLinks = async (telegram: Telegram) => {
+  if (!spyEnabled()) return
+  const pending = await ProcessedSpyLink.find({
+    spyGroupId: env.SPY_GROUP_ID,
+    forwardedAt: null,
+  }).lean()
+  if (!pending.length) return
+  console.log(`[spy] resuming ${pending.length} pending link(s)`)
+  for (const doc of pending) void forward(telegram, doc.link, doc.display ?? `https://${doc.link}`)
 }

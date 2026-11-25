@@ -2,14 +2,18 @@ import mongoose from 'mongoose'
 
 export interface IProcessedSpyLink {
   spyGroupId: number
+  /** Normalized dedup key (see src/links/links.ts). */
   link: string
-  forwardedAt: Date
+  display?: string
+  /** When it was posted to the hub; null while still queued (resumed on restart). */
+  forwardedAt: Date | null
 }
 
 const spyLinkSchema = new mongoose.Schema<IProcessedSpyLink>({
   spyGroupId: { type: Number, required: true },
   link: { type: String, required: true },
-  forwardedAt: { type: Date, default: Date.now },
+  display: { type: String },
+  forwardedAt: { type: Date, default: null },
 })
 
 // UNIQUE per (spyGroupId, link)

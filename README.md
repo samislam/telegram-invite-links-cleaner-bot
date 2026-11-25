@@ -1,41 +1,65 @@
 # telegram-invite-links-cleaner-bot
 
-A simple and powerful bot that can clean all your duplicated invite links and store them in one chat. Supports multi users.
+A bot that keeps a clean base of links: send or forward it messages, and it keeps exactly one
+bot message per unique link and deletes everything else. Supports multiple users (each chat has
+its own link base).
 
-# Setup
+## Setup
 
-1. Rename the file `.env.example` to `.env.local`.
-2. Obtain a bot token from the **telegram bot father**.
-3. Paste your token in the `TELEGRAM_BOT_TOKEN` environment variable field in the `.env.local` file.
-4. Paste your bot username in the `TELEGRAM_BOT_USERNAME`.
-5. You'll need to setup MongoDB, follow guides online on how to run MongoDB on your machine, then paste your MongoDB connection URL in the `DATABASE_URL` field of the `.env.local` file.
-6. Run the following commands in your terminal:
+1. Copy `.env.example` to `.env.local` (Bun loads it automatically — never commit it).
+2. Get a bot token from **@BotFather** and fill in `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`.
+3. Run MongoDB and put its connection URL in `DATABASE_URL`.
+4. Install and run (requires [Bun](https://bun.sh/)):
+
 ```bash
-$ bun install
-$ bun start
+bun install
+bun start        # or: bun dev (restarts on file changes)
+bun test         # unit tests
+bun run typecheck
 ```
 
-> This bot requires bun to be installed, if you don't have bun, download it from [it's website](https://bun.sh/).
-> Bun is faster than Nodejs.
+Restart the process after changing `.env.local`.
 
-# Guide
-Chat with the bot, tap "start" to start the chat, the bot includes information on how to get started, it's easy, just send the bot any URL and see how it functions.
+## How it works
 
-For example, try to send the bot the following URL:
-`https://example.com`, it's going to delete your message and send you the URL in a message like `https://example.com`. If you tried to send `https://example.com` again, it's going to drop your message. Try to send `Hello`, and it's going to delete your message. Try to send
-```
-Hello
-https://google.com
-```
-and it's going to drop your message, and send you back `https://google.com`
-The resulting chat would be 
-```
-@bot: https://example.com
-@bot: https://google.com
-```
-So you'll have clean links base.
+Send the bot `https://example.com` → it deletes your message and posts `https://example.com`.
+Send the same link again → your message is deleted, nothing is posted. Send `Hello` → deleted.
+Send a message containing several links → each new link is posted as its own message.
 
-Now, you might wonder why the bot is accepting any URL and not only telegram invitation links. This behaviour can be changed easily by changing the environment variable `ONLY_JOIN_LINKS=false` to `ONLY_JOIN_LINKS=true` in your `.env.local` file.
+- Links are read from Telegram's own link detection: plain links, links in **captions** of
+  photos/videos/files, and links **hidden behind words** all count.
+- `https://`, `www.`, trailing slashes and trailing punctuation don't create duplicates.
+  `t.me/joinchat/X` and `t.me/+X` are the same invite; `telegram.me` = `t.me`; usernames are
+  case-insensitive.
+- Your original message is deleted **only after** its new links were posted. If posting fails,
+  the original is kept so nothing is lost.
+- `/commands` are never deleted.
+- `ONLY_JOIN_LINKS=true` keeps only Telegram join links (`t.me/+…`, `t.me/joinchat/…`,
+  `t.me/addlist/…`, `t.me/<username>`; a post link `t.me/chan/123` is kept as `t.me/chan`).
 
-Rembmer that after changing any file, if you want to see the results, you have to restart your running service by stopping the process and rerunning the command `bun start`.
+### Groups
 
+Private chats are always cleaned. A group is cleaned **only** if its id is in `CLEAN_GROUP_IDS`
+(the bot deletes every non-link message there, so this is opt-in). The bot must be an admin with
+"delete messages" rights, and needs privacy mode off (@BotFather → Bot Settings → Group Privacy)
+to see ordinary messages.
+
+### Links hub
+
+With `SPY_ENABLED=true`, every Telegram join link sent to the bot by anyone except
+`OWNER_USER_ID` is posted once to `SPY_GROUP_ID`. Use `/whoami` in a group to get its id.
+
+## Telegram limits (anti-ban)
+
+Every Bot API call goes through one rate limiter (`src/telegram/rate-limiter.ts`):
+
+- one request at a time, ≥ 50 ms apart (~20/s; Telegram's ceiling is ~30/s);
+- the same private chat ≥ 1.1 s apart, the same group ≥ 3.1 s apart (Telegram: ~1 msg/s per
+  chat, 20 msgs/min per group);
+- on **429 Too Many Requests** everything stops for `retry_after` × 1.2 + 2 s, the pause is saved
+  in MongoDB so a restart cannot skip it, and pacing slows down and recovers gradually;
+- on **403** (user blocked the bot) that chat's queue is dropped instead of retried;
+- deletions are batched (`deleteMessages`, up to 100 per call);
+- bounded per-chat queues, so a flood of forwards can't build an endless backlog.
+
+Large batches are therefore processed gradually: that's intentional.
