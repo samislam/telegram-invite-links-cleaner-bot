@@ -10,7 +10,7 @@
 import { Telegram } from 'telegraf'
 import { env } from '../service/validate-env'
 import { TelegramRateLimiter } from './rate-limiter'
-import { mongoFloodStore } from '../db/flood-state.schema'
+import { dbFloodStore } from '../db/flood-store'
 
 const EXEMPT_METHODS = new Set(['getUpdates'])
 
@@ -23,7 +23,7 @@ export const limiter = new TelegramRateLimiter({
   groupChatIntervalMs: env.TG_GROUP_CHAT_INTERVAL_MS,
   maxRetries: env.TG_MAX_RETRIES,
   maxQueuePerChat: env.TG_MAX_QUEUE_PER_CHAT,
-  floodStore: mongoFloodStore,
+  floodStore: dbFloodStore,
 })
 
 let installed = false

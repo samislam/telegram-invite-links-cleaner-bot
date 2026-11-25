@@ -1,6 +1,6 @@
 /** Renders one /list page (pure — covered by list-render.spec.ts). */
 import type { InlineKeyboardMarkup } from 'telegraf/types'
-import type { ICollectedLink } from '../db/collected-link.schema'
+import type { ChatLinkKind } from '../links/links'
 
 export const LIST_PAGE_SIZE = 10
 
@@ -11,10 +11,24 @@ export const LIST_CB = {
   noop: 'list:noop',
 } as const
 
-export type ListItem = Pick<
-  ICollectedLink,
-  'display' | 'kind' | 'chatTitle' | 'chatType' | 'firstSender' | 'senderIds' | 'firstSeenAt'
->
+export interface ListSender {
+  id: number | bigint
+  firstName?: string | null
+  lastName?: string | null
+  username?: string | null
+  isPremium?: boolean | null
+}
+
+export interface ListItem {
+  display: string
+  kind: ChatLinkKind
+  chatTitle?: string | null
+  chatType?: string | null
+  firstSender: ListSender | null
+  /** Distinct people who sent it. */
+  senderCount: number
+  firstSeenAt: Date
+}
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -74,8 +88,7 @@ const renderItem = (item: ListItem, n: number, timeZone: string) => {
     : `📢 ${KIND_LABEL[item.kind]}`
   lines.push(what)
   lines.push(renderSender(item))
-  const senders = item.senderIds?.length ?? 0
-  const by = senders > 1 ? ` · sent by ${senders} people` : ''
+  const by = item.senderCount > 1 ? ` · sent by ${item.senderCount} people` : ''
   lines.push(`🕒 ${formatDate(item.firstSeenAt, timeZone)}${by}`)
   return lines.join('\n')
 }

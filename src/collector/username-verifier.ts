@@ -12,7 +12,7 @@
  */
 import { TelegramError, type Telegram } from 'telegraf'
 import { env } from '../service/validate-env'
-import CollectedLink from '../db/collected-link.schema'
+import { prisma } from '../db/prisma'
 import { notifyOwnerNewLink } from '../owner/new-link-notification'
 
 const CHAT_TYPES = new Set(['channel', 'supergroup', 'group'])
@@ -61,59 +61,64 @@ export const startUsernameVerifier = (telegram: Telegram) => {
 /** Checks one pending username; returns how long to wait before the next round. */
 const checkNext = async (telegram: Telegram): Promise<number> => {
   const now = new Date()
-  const used = await CollectedLink.countDocuments({ checkedAt: { $gte: new Date(+now - DAY_MS) } })
+  const used = await prisma.collectedLink.count({
+    where: { checkedAt: { gte: new Date(+now - DAY_MS) } },
+  })
   if (used >= env.USERNAME_CHECKS_PER_DAY) return BUDGET_WAIT_MS
 
-  const doc = await CollectedLink.findOne({
-    status: 'pending',
-    $or: [{ nextCheckAt: null }, { nextCheckAt: { $lte: now } }],
+  const doc = await prisma.collectedLink.findFirst({
+    where: { status: 'pending', OR: [{ nextCheckAt: null }, { nextCheckAt: { lte: now } }] },
+    orderBy: { firstSeenAt: 'asc' },
   })
-    .sort({ firstSeenAt: 1 })
-    .lean()
   if (!doc) return IDLE_WAIT_MS
 
   try {
     const chat = await telegram.getChat(`@${doc.username}`)
     if (CHAT_TYPES.has(chat.type)) {
-      await CollectedLink.updateOne(
-        { _id: doc._id },
-        {
+      await prisma.collectedLink.update({
+        where: { id: doc.id },
+        data: {
           status: 'verified',
           chatType: chat.type,
-          chatTitle: 'title' in chat ? chat.title : undefined,
+          chatTitle: 'title' in chat ? chat.title : null,
           checkedAt: new Date(),
-          $inc: { checkAttempts: 1 },
-        }
-      )
+          checkAttempts: { increment: 1 },
+        },
+      })
       notifyOwnerNewLink(telegram)
     } else {
-      await reject(doc._id, `is a ${chat.type} chat`)
+      await reject(doc.id, `is a ${chat.type} chat`)
     }
   } catch (err) {
     if (err instanceof TelegramError && err.code === 400) {
       // "chat not found" etc. — a person, a bot, or a username that doesn't exist
-      await reject(doc._id, err.description)
+      await reject(doc.id, err.description)
     } else {
-      const attempts = (doc.checkAttempts ?? 0) + 1
+      const attempts = doc.checkAttempts + 1
       const giveUp = attempts >= MAX_ATTEMPTS
-      await CollectedLink.updateOne(
-        { _id: doc._id },
-        {
+      await prisma.collectedLink.update({
+        where: { id: doc.id },
+        data: {
           status: giveUp ? 'rejected' : 'pending',
           checkedAt: new Date(),
           checkAttempts: attempts,
           checkError: String(err),
           nextCheckAt: new Date(Date.now() + RETRY_BASE_MS * attempts),
-        }
-      )
+        },
+      })
       console.warn(`[verify] @${doc.username} check failed (attempt ${attempts}): ${String(err)}`)
     }
   }
   return env.USERNAME_CHECK_INTERVAL_MS
 }
 
-const reject = (id: unknown, reason: string) =>
-  CollectedLink.updateOne(
-    { _id: id },
-    { status: 'rejected', checkedAt: new Date(), checkError: reason, $inc: { checkAttempts: 1 } }
-  )
+const reject = (id: number, reason: string) =>
+  prisma.collectedLink.update({
+    where: { id },
+    data: {
+      status: 'rejected',
+      checkedAt: new Date(),
+      checkError: reason,
+      checkAttempts: { increment: 1 },
+    },
+  })

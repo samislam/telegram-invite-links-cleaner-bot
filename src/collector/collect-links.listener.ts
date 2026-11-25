@@ -1,61 +1,52 @@
 /**
- * Collects group/channel links that OTHER users send to the bot into CollectedLink (one doc per
+ * Collects group/channel links that OTHER users send to the bot into CollectedLink (one row per
  * link, globally). Pure DB work — the only Telegram call is the (deduplicated) owner
  * notification. Public t.me/name links are verified in the background before they count.
  */
 import type { User } from 'telegraf/types'
-import CollectedLink, { type ISender } from '../db/collected-link.schema'
+import { prisma, isUniqueViolation } from '../db/prisma'
 import { extractChatLinks, type ChatLink } from '../links/links'
 import { isOwner, ownerEnabled } from '../owner/is-owner'
 import { notifyOwnerNewLink } from '../owner/new-link-notification'
 import { getContent, type MessageListener } from '../utils/register-message-listeners'
 import { wakeUsernameVerifier } from './username-verifier'
 
-const isDuplicateKeyError = (err: unknown) => (err as { code?: number })?.code === 11000
-
-const toSender = (u: User): ISender => ({
-  id: u.id,
-  firstName: u.first_name,
-  lastName: u.last_name,
-  username: u.username,
-  languageCode: u.language_code,
-  isPremium: u.is_premium,
-})
-
-/** Upsert; returns true when this call created the document (a link never seen before). */
-const recordLink = async (link: ChatLink, from: User): Promise<boolean> => {
-  const now = new Date()
-  const update = {
-    $setOnInsert: {
-      display: link.display,
-      kind: link.kind,
-      username: link.username,
-      status: link.kind === 'public' ? 'pending' : 'verified',
-      firstSender: toSender(from),
-      firstSeenAt: now,
-      checkAttempts: 0,
-      checkedAt: null,
-      nextCheckAt: null,
-    },
-    $set: { lastSeenAt: now },
-    $inc: { sendCount: 1 },
-    $addToSet: { senderIds: from.id },
+/** Returns true when this call created the row (a link never seen before). */
+export const recordLink = async (link: ChatLink, from: User): Promise<boolean> => {
+  const userId = BigInt(from.id)
+  try {
+    await prisma.collectedLink.create({
+      data: {
+        key: link.key,
+        display: link.display,
+        kind: link.kind,
+        username: link.username,
+        status: link.kind === 'public' ? 'pending' : 'verified',
+        firstSenderId: userId,
+        firstSenderFirstName: from.first_name,
+        firstSenderLastName: from.last_name,
+        firstSenderUsername: from.username,
+        firstSenderPremium: from.is_premium ?? null,
+        senders: { create: { userId } },
+      },
+    })
+    return true
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err
   }
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const previous = await CollectedLink.findOneAndUpdate({ key: link.key }, update, {
-        upsert: true,
-        new: false,
-        // all insert fields are explicit above; schema defaults would collide with $inc/$addToSet
-        setDefaultsOnInsert: false,
-      }).lean()
-      return previous === null
-    } catch (err) {
-      // two concurrent first-sends of the same link: the loser retries as a plain update
-      if (isDuplicateKeyError(err) && attempt === 0) continue
-      throw err
-    }
-  }
+
+  // seen before: bump counters and remember this sender (once)
+  const row = await prisma.collectedLink.update({
+    where: { key: link.key },
+    data: { sendCount: { increment: 1 }, lastSeenAt: new Date() },
+    select: { id: true },
+  })
+  await prisma.collectedLinkSender.upsert({
+    where: { linkId_userId: { linkId: row.id, userId } },
+    create: { linkId: row.id, userId },
+    update: {},
+  })
+  return false
 }
 
 export const collectLinksListener: MessageListener = async (ctx) => {

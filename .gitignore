@@ -177,3 +177,6 @@ dist
 # Finder (MacOS) folder config
 .DS_Store
 bun.lockb
+# SQLite database + generated Prisma client
+data/
+src/generated/

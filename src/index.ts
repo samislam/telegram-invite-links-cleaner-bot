@@ -1,7 +1,7 @@
 import chalk from 'chalk'
 import to from 'await-to-js'
 import { bot } from './lib/bot'
-import { connectDb } from './db/connect-db'
+import { prisma } from './db/prisma'
 import { headerLogs } from './service/header-logs'
 import { setCommands } from './functions/set-commands'
 import { whoamiListener } from './listeners/whoami.listener'
@@ -11,7 +11,6 @@ import { batchActions, decoupleListener, resumeOutbox } from './listeners/decoup
 import { idListener } from './listeners/id.listener'
 import { collectLinksListener } from './collector/collect-links.listener'
 import { startUsernameVerifier } from './collector/username-verifier'
-import { migrateSpyLinks } from './collector/migrate-spy-links'
 import { listCommand } from './owner/list.command'
 import { restoreNotification } from './owner/new-link-notification'
 import { registerBotListeners } from './utils/register-bot-listeners'
@@ -20,13 +19,13 @@ import { processTerminateListener } from './service/process-terminate-listeners'
 import { installRateLimiter, limiter } from './telegram/install-rate-limiter'
 
 async function main() {
-  console.log(`${chalk.blueBright.bold('[info]')} connecting to the database...`)
-  const [err] = await to(connectDb())
+  console.log(`${chalk.blueBright.bold('[info]')} opening the database...`)
+  const [err] = await to(prisma.$queryRaw`SELECT 1`)
   if (err) {
-    console.log(`${chalk.red.bold('[Error]')} Failed to connect to the database!`, err.message)
+    console.log(`${chalk.red.bold('[Error]')} Failed to open the database (did you run "bun run db:deploy"?)`, err.message)
     process.exit(1)
   }
-  console.log(`${chalk.greenBright.bold('[Success]')} connected`)
+  console.log(`${chalk.greenBright.bold('[Success]')} database ready`)
 
   // every Telegram call (incl. ctx.reply) now goes through the rate limiter, and a flood wait
   // persisted by a previous run is honoured before anything is sent
@@ -34,7 +33,6 @@ async function main() {
   await limiter.start()
   processTerminateListener()
 
-  await migrateSpyLinks()
 
   bot.catch((error, ctx) => console.error(`[bot] error on update ${ctx.update.update_id}:`, error))
   registerBotListeners([startListener, idListener, whoamiListener, helpListener, listCommand, batchActions])

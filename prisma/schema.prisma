@@ -1,0 +1,76 @@
+// SQLite via Prisma 7 + the libSQL driver adapter (works under Bun).
+// Telegram ids (chat/user) can exceed 32 bits → BigInt.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// A link already posted (or queued = the outbox) in a cleaned chat. One row per (chat, link).
+model ProcessedLink {
+  id        Int      @id @default(autoincrement())
+  chatId    BigInt
+  /// Normalized dedup key (see src/links/links.ts)
+  link      String
+  /// The form posted back to the chat
+  display   String
+  username  String?
+  userId    BigInt?
+  /// The bot's message id; null while still queued in the outbox
+  messageId Int?
+  createdAt DateTime @default(now())
+
+  @@unique([chatId, link])
+  @@index([messageId])
+}
+
+/// Group/channel links other users sent to the bot — the owner's /list. One row per link, globally.
+model CollectedLink {
+  id                   Int       @id @default(autoincrement())
+  key                  String    @unique
+  display              String
+  /// invite | addlist | public
+  kind                 String
+  username             String?
+  /// verified | pending | rejected
+  status               String
+  chatTitle            String?
+  chatType             String?
+  firstSenderId        BigInt?
+  firstSenderFirstName String?
+  firstSenderLastName  String?
+  firstSenderUsername  String?
+  firstSenderPremium   Boolean?
+  sendCount            Int       @default(1)
+  firstSeenAt          DateTime  @default(now())
+  lastSeenAt           DateTime  @default(now())
+  checkedAt            DateTime?
+  checkAttempts        Int       @default(0)
+  checkError           String?
+  nextCheckAt          DateTime?
+
+  senders CollectedLinkSender[]
+
+  @@index([status, firstSeenAt])
+  @@index([checkedAt])
+}
+
+/// Distinct users who sent a collected link ("sent by N people").
+model CollectedLinkSender {
+  linkId Int
+  userId BigInt
+  link   CollectedLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, userId])
+}
+
+/// Small key/value store for state that must survive restarts (flood wait, notification, …).
+model BotState {
+  key   String @id
+  /// JSON-encoded value
+  value String
+}

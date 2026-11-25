@@ -8,22 +8,42 @@
 import { TelegramError, type Telegram } from 'telegraf'
 import { bot } from '../lib/bot'
 import { env } from '../service/validate-env'
-import CollectedLink from '../db/collected-link.schema'
+import { prisma } from '../db/prisma'
 import { requestDelete } from '../telegram/batched-deleter'
 import { fireAndForget } from '../utils/fire-and-forget'
 import { isOwner } from './is-owner'
-import { LIST_CB, LIST_PAGE_SIZE, clampPage, renderListPage } from './list-render'
+import { LIST_CB, LIST_PAGE_SIZE, clampPage, renderListPage, type ListItem } from './list-render'
 import { NOTIF_DISMISS, NOTIF_OPEN_LIST, dismissNotification } from './new-link-notification'
 
-const loadPage = async (page: number) => {
-  const filter = { status: 'verified' as const }
-  const total = await CollectedLink.countDocuments(filter)
+export const loadPage = async (page: number) => {
+  const where = { status: 'verified' }
+  const total = await prisma.collectedLink.count({ where })
   const p = clampPage(page, total)
-  const items = await CollectedLink.find(filter)
-    .sort({ firstSeenAt: -1, _id: -1 })
-    .skip(p * LIST_PAGE_SIZE)
-    .limit(LIST_PAGE_SIZE)
-    .lean()
+  const rows = await prisma.collectedLink.findMany({
+    where,
+    orderBy: [{ firstSeenAt: 'desc' }, { id: 'desc' }],
+    skip: p * LIST_PAGE_SIZE,
+    take: LIST_PAGE_SIZE,
+    include: { _count: { select: { senders: true } } },
+  })
+  const items: ListItem[] = rows.map((r) => ({
+    display: r.display,
+    kind: r.kind as ListItem['kind'],
+    chatTitle: r.chatTitle,
+    chatType: r.chatType,
+    firstSender:
+      r.firstSenderId === null
+        ? null
+        : {
+            id: r.firstSenderId,
+            firstName: r.firstSenderFirstName,
+            lastName: r.firstSenderLastName,
+            username: r.firstSenderUsername,
+            isPremium: r.firstSenderPremium,
+          },
+    senderCount: r._count.senders,
+    firstSeenAt: r.firstSeenAt,
+  }))
   return renderListPage({ items, page: p, total, timeZone: env.OWNER_TIMEZONE })
 }
 

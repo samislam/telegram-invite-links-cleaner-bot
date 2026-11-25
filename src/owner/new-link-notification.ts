@@ -8,7 +8,7 @@
  */
 import type { Telegram } from 'telegraf'
 import { env } from '../service/validate-env'
-import { clearState, getState, setState } from '../db/bot-state.schema'
+import { clearState, getState, setState } from '../db/bot-state'
 import { requestDelete } from '../telegram/batched-deleter'
 import { ownerEnabled } from './is-owner'
 

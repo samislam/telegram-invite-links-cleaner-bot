@@ -14,8 +14,8 @@
 import { TelegramError, type Telegram } from 'telegraf'
 import { bot } from '../lib/bot'
 import { env, cleanGroupIds } from '../service/validate-env'
-import ProcessedLink from '../db/links.schema'
-import { clearState, listStates, setState } from '../db/bot-state.schema'
+import { prisma, isUniqueViolation } from '../db/prisma'
+import { clearState, listStates, setState } from '../db/bot-state'
 import { extractLinks, type ExtractedLink } from '../links/links'
 import { requestDelete } from '../telegram/batched-deleter'
 import { BatchCollector } from '../cleaner/batch-collector'
@@ -34,7 +34,7 @@ import {
   type MessageListener,
 } from '../utils/register-message-listeners'
 
-interface BatchItem {
+export interface BatchItem {
   messageId: number
   links: ExtractedLink[]
   username: string | null
@@ -42,13 +42,11 @@ interface BatchItem {
 }
 
 interface Claim {
-  id: unknown
+  id: number
   display: string
 }
 
 const STATUS_PREFIX = 'batch-status:'
-
-const isDuplicateKeyError = (err: unknown) => (err as { code?: number })?.code === 11000
 
 /** Telegram refused this specific message for good (bad request / blocked) — don't retry. */
 const isPermanent = (err: unknown) =>
@@ -81,30 +79,34 @@ export const decoupleListener: MessageListener = (ctx) => {
 }
 
 /** Save each new link to the outbox; returns the claims (dedup via the unique index). */
-const claimLinks = async (chatId: number, items: BatchItem[]): Promise<Claim[]> => {
+export const claimLinks = async (chatId: number, items: BatchItem[]): Promise<Claim[]> => {
   const claims: Claim[] = []
   try {
     for (const item of items) {
       for (const link of item.links) {
         try {
-          const doc = await ProcessedLink.create({
-            chatId,
-            link: link.key,
-            display: link.display,
-            username: item.username,
-            userId: item.userId,
-            messageId: null,
+          const row = await prisma.processedLink.create({
+            data: {
+              chatId: BigInt(chatId),
+              link: link.key,
+              display: link.display,
+              username: item.username,
+              userId: item.userId === null ? null : BigInt(item.userId),
+            },
+            select: { id: true },
           })
-          claims.push({ id: doc._id, display: link.display })
+          claims.push({ id: row.id, display: link.display })
         } catch (err) {
-          if (!isDuplicateKeyError(err)) throw err
+          if (!isUniqueViolation(err)) throw err
         }
       }
     }
     return claims
   } catch (err) {
     // DB trouble: undo this batch's claims; the caller keeps the original messages
-    await ProcessedLink.deleteMany({ _id: { $in: claims.map((c) => c.id) } }).catch(() => {})
+    await prisma.processedLink
+      .deleteMany({ where: { id: { in: claims.map((c) => c.id) } } })
+      .catch(() => {})
     throw err
   }
 }
@@ -113,18 +115,23 @@ const claimLinks = async (chatId: number, items: BatchItem[]): Promise<Claim[]> 
 const sendClaim = async (telegram: Telegram, chatId: number, claim: Claim) => {
   try {
     const sent = await telegram.sendMessage(chatId, claim.display)
-    await ProcessedLink.updateOne({ _id: claim.id }, { messageId: sent.message_id })
+    await prisma.processedLink.update({
+      where: { id: claim.id },
+      data: { messageId: sent.message_id },
+    })
     return true
   } catch (err) {
     console.error(`[clean] could not post ${claim.display} to ${chatId}: ${String(err)}`)
     // permanent → release so the user can resend; otherwise it stays in the outbox and is
     // re-sent on the next start
-    if (isPermanent(err)) await ProcessedLink.deleteOne({ _id: claim.id }).catch(() => {})
+    if (isPermanent(err)) {
+      await prisma.processedLink.deleteMany({ where: { id: claim.id } }).catch(() => {})
+    }
     return false
   }
 }
 
-async function processBatch(telegram: Telegram, chatId: number, items: BatchItem[]) {
+export async function processBatch(telegram: Telegram, chatId: number, items: BatchItem[]) {
   const found = items.reduce((n, item) => n + item.links.length, 0)
 
   let claims: Claim[]
@@ -191,15 +198,19 @@ export const resumeOutbox = async (telegram: Telegram) => {
     await clearState(key).catch(() => {})
   }
 
-  const pending = await ProcessedLink.find({ messageId: null }).sort({ timestamp: 1, _id: 1 }).lean()
+  const pending = await prisma.processedLink.findMany({
+    where: { messageId: null },
+    orderBy: { id: 'asc' },
+  })
   if (!pending.length) return
   console.log(`[clean] re-sending ${pending.length} unsent link(s) from the outbox`)
 
   const byChat = new Map<number, Claim[]>()
   for (const doc of pending) {
-    const list = byChat.get(doc.chatId) ?? []
-    list.push({ id: doc._id, display: doc.display ?? `https://${doc.link}` })
-    byChat.set(doc.chatId, list)
+    const chatId = Number(doc.chatId)
+    const list = byChat.get(chatId) ?? []
+    list.push({ id: doc.id, display: doc.display })
+    byChat.set(chatId, list)
   }
   for (const [chatId, claims] of byChat) {
     void (async () => {

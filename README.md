@@ -8,15 +8,18 @@ its own link base).
 
 1. Copy `.env.example` to `.env.local` (Bun loads it automatically — never commit it).
 2. Get a bot token from **@BotFather** and fill in `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`.
-3. Run MongoDB and put its connection URL in `DATABASE_URL`.
+3. Keep `DATABASE_URL="file:./data/bot.db"` — a local SQLite file, no database server needed.
 4. Install and run (requires [Bun](https://bun.sh/)):
 
 ```bash
-bun install
-bun start        # or: bun dev (restarts on file changes)
-bun test         # unit tests
+bun install      # also generates the Prisma client
+bun start        # applies pending migrations, then starts (or: bun dev)
+bun test         # unit + SQLite integration tests
 bun run typecheck
 ```
+
+Database: SQLite through Prisma 7 (`prisma/schema.prisma`). After changing the schema run
+`bun run db:migrate` to create a migration; `bun start` applies pending migrations.
 
 Restart the process after changing `.env.local`.
 
@@ -67,9 +70,6 @@ Set `OWNER_USER_ID` to your user id (send `/id` to the bot in private) and press
   Only one is ever on screen: more links while it's showing send nothing. It deletes itself
   after 60 s (or on Dismiss); the next new link after that sends a fresh one.
 
-Links collected by the old `SPY_GROUP_ID` feature are moved into `/list` automatically on first
-start (without sender info); the old collection is kept as `processedspylinks_migrated`.
-
 ## Telegram limits (anti-ban)
 
 Every Bot API call goes through one rate limiter (`src/telegram/rate-limiter.ts`):
@@ -78,7 +78,7 @@ Every Bot API call goes through one rate limiter (`src/telegram/rate-limiter.ts`
 - the same private chat ≥ 1.1 s apart, the same group ≥ 3.1 s apart (Telegram: ~1 msg/s per
   chat, 20 msgs/min per group);
 - on **429 Too Many Requests** everything stops for `retry_after` × 1.2 + 2 s, the pause is saved
-  in MongoDB so a restart cannot skip it, and pacing slows down and recovers gradually;
+  in the database so a restart cannot skip it, and pacing slows down and recovers gradually;
 - on **403** (user blocked the bot) that chat's queue is dropped instead of retried;
 - deletions are batched (`deleteMessages`, up to 100 per call);
 - bounded per-chat queues, so a flood of forwards can't build an endless backlog.

@@ -5,7 +5,7 @@ const item = (over: Partial<ListItem> = {}): ListItem => ({
   display: 'https://t.me/+AbC-dEf12345',
   kind: 'invite',
   firstSender: { id: 42, firstName: 'Ahmad', lastName: 'Ali', username: 'ahmad' },
-  senderIds: [42],
+  senderCount: 1,
   firstSeenAt: new Date('2026-11-26T14:32:00Z'),
   ...over,
 })
@@ -42,7 +42,7 @@ describe('renderListPage', () => {
 
   test('shows sender count only when more than one person sent it', () => {
     const one = renderListPage({ items: [item()], page: 0, total: 1, timeZone: 'UTC' }).text
-    const many = renderListPage({ items: [item({ senderIds: [1, 2, 3] })], page: 0, total: 1, timeZone: 'UTC' }).text
+    const many = renderListPage({ items: [item({ senderCount: 3 })], page: 0, total: 1, timeZone: 'UTC' }).text
     expect(one).not.toContain('sent by')
     expect(many).toContain('sent by 3 people')
   })
@@ -71,7 +71,7 @@ describe('renderListPage', () => {
       display: 'https://t.me/+' + 'A'.repeat(40),
       chatTitle: 'T'.repeat(128),
       firstSender: { id: 1234567890, firstName: 'F'.repeat(64), lastName: 'L'.repeat(64), username: 'u'.repeat(32) },
-      senderIds: [1, 2],
+      senderCount: 2,
     })
     const { text } = renderListPage({ items: Array(10).fill(long), page: 0, total: 10, timeZone: 'UTC' })
     expect(text.replace(/<[^>]+>/g, '').length).toBeLessThan(4096)

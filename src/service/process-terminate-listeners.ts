@@ -1,5 +1,5 @@
-import mongoose from 'mongoose'
 import { bot } from '../lib/bot'
+import { prisma } from '../db/prisma'
 import { limiter } from '../telegram/install-rate-limiter'
 import { stopUsernameVerifier } from '../collector/username-verifier'
 
@@ -9,7 +9,7 @@ export const processTerminateListener = () => {
     stopUsernameVerifier()
     const dropped = limiter.stop()
     if (dropped) console.warn(`[shutdown] ${dropped} queued Telegram call(s) dropped`)
-    await mongoose.disconnect().catch(() => {})
+    await prisma.$disconnect().catch(() => {})
     process.exit(0)
   }
   process.once('SIGINT', shutdown('SIGINT'))
