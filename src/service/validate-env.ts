@@ -18,6 +18,10 @@ export const env = cleanEnv(process.env, {
   USERNAME_CHECKS_PER_DAY: num({ default: 300 }),
   /** Comma-separated group ids the bot may clean. Private chats are always cleaned. */
   CLEAN_GROUP_IDS: str({ default: '' }),
+  /** Messages arriving less than this apart are processed as one batch. */
+  BATCH_IDLE_MS: num({ default: 2500 }),
+  /** A batch closes at most this long after its first message. */
+  BATCH_MAX_WAIT_MS: num({ default: 30_000 }),
 
   // --- Telegram rate limits (defaults are deliberately conservative — don't lower them) ---
   /** Min gap between ANY two API calls. 50 ms ≈ 20/s (Telegram's ceiling is ~30/s). */

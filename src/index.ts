@@ -7,7 +7,7 @@ import { setCommands } from './functions/set-commands'
 import { whoamiListener } from './listeners/whoami.listener'
 import { helpListener } from './listeners/help.listener'
 import { startListener } from './listeners/start.listener'
-import { decoupleListener, releaseStaleClaims } from './listeners/decouple.listener'
+import { batchActions, decoupleListener, resumeOutbox } from './listeners/decouple.listener'
 import { idListener } from './listeners/id.listener'
 import { collectLinksListener } from './collector/collect-links.listener'
 import { startUsernameVerifier } from './collector/username-verifier'
@@ -34,17 +34,17 @@ async function main() {
   await limiter.start()
   processTerminateListener()
 
-  await releaseStaleClaims()
   await migrateSpyLinks()
 
   bot.catch((error, ctx) => console.error(`[bot] error on update ${ctx.update.update_id}:`, error))
-  registerBotListeners([startListener, idListener, whoamiListener, helpListener, listCommand])
+  registerBotListeners([startListener, idListener, whoamiListener, helpListener, listCommand, batchActions])
   registerMessageListeners([decoupleListener, collectLinksListener])
 
   const [cmdErr] = await to(setCommands())
   if (cmdErr) console.error('[bot] could not set commands:', cmdErr.message)
 
   await restoreNotification(bot.telegram)
+  await resumeOutbox(bot.telegram)
   startUsernameVerifier(bot.telegram)
   await bot.launch(headerLogs)
 }

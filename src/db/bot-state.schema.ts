@@ -25,3 +25,10 @@ export const setState = async (key: string, value: unknown) => {
 export const clearState = async (key: string) => {
   await BotState.deleteOne({ _id: key })
 }
+
+/** All states whose key starts with `prefix`. */
+export const listStates = async <T>(prefix: string): Promise<{ key: string; value: T }[]> => {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const docs = await BotState.find({ _id: { $regex: `^${escaped}` } }).lean()
+  return docs.map((d) => ({ key: d._id, value: d.value as T }))
+}
