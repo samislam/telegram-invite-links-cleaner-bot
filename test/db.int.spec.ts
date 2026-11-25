@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import type { Telegram } from 'telegraf'
 import type { User } from 'telegraf/types'
 import { prisma } from '../src/db/prisma'
-import { dbFloodStore } from '../src/db/flood-store'
+import { dbLimiterStore } from '../src/db/limiter-store'
+import { TelegramError } from 'telegraf'
 import { getState, listStates, setState } from '../src/db/bot-state'
 import { recordLink } from '../src/collector/collect-links.listener'
 import { claimLinks, processBatch, type BatchItem } from '../src/listeners/decouple.listener'
@@ -57,13 +58,23 @@ describe('bot state + flood store', () => {
     expect((await listStates('a:')).map((s) => s.key).sort()).toEqual(['a:1', 'a:2'])
   })
 
-  test('flood pause is persisted and never shortened', async () => {
-    expect(await dbFloodStore.load()).toBe(0)
-    await dbFloodStore.save(5000)
-    await dbFloodStore.save(3000) // shorter → ignored
-    expect(await dbFloodStore.load()).toBe(5000)
-    await dbFloodStore.save(9000)
-    expect(await dbFloodStore.load()).toBe(9000)
+  test('limiter state is persisted; the flood pause is never shortened', async () => {
+    expect(await dbLimiterStore.load()).toBeNull()
+    await dbLimiterStore.save({
+      floodUntil: 5000,
+      penalty: 2,
+      penaltyAt: 1,
+      blocked: { 'chat:7': 9 },
+    })
+    await dbLimiterStore.save({ floodUntil: 3000, penalty: 2, penaltyAt: 1, blocked: {} })
+    const state = await dbLimiterStore.load()
+    expect(state?.floodUntil).toBe(5000)
+    expect(state?.blocked).toEqual({})
+  })
+
+  test('a flood pause saved by the previous version is still honoured', async () => {
+    await setState('telegram-flood-until', 123_456)
+    expect((await dbLimiterStore.load())?.floodUntil).toBe(123_456)
   })
 })
 
@@ -115,6 +126,31 @@ describe('cleaner outbox', () => {
     await processBatch(tg, 79, [item(1, ['ok.com', 'fail.com'])])
     const pending = await prisma.processedLink.findMany({ where: { messageId: null } })
     expect(pending.map((p) => p.link)).toEqual(['fail.com'])
+  })
+})
+
+describe('chat that blocks the bot mid-batch', () => {
+  test('stops at the first 403: no further calls, remaining links stay in the outbox', async () => {
+    const texts: string[] = []
+    let n = 0
+    const tg = {
+      sendMessage: async (_c: number, text: string) => {
+        texts.push(text)
+        if (text === 'https://l2.com') {
+          throw new TelegramError({
+            error_code: 403,
+            description: 'Forbidden: bot was blocked by the user',
+          })
+        }
+        return { message_id: ++n }
+      },
+      editMessageText: async () => true,
+    } as unknown as Telegram
+    await processBatch(tg, 80, [item(1, ['l1.com', 'l2.com', 'l3.com', 'l4.com'])])
+    // status, l1, l2 (403) — then nothing: no l3/l4, no result message
+    expect(texts).toEqual(['⏳ Processing...', 'https://l1.com', 'https://l2.com'])
+    const pending = await prisma.processedLink.findMany({ where: { chatId: 80n, messageId: null } })
+    expect(pending.map((p) => p.link).sort()).toEqual(['l2.com', 'l3.com', 'l4.com'])
   })
 })
 

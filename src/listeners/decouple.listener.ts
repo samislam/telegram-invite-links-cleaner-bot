@@ -13,11 +13,13 @@
  */
 import { TelegramError, type Telegram } from 'telegraf'
 import { bot } from '../lib/bot'
-import { env, cleanGroupIds } from '../service/validate-env'
+import { env } from '../service/validate-env'
 import { prisma, isUniqueViolation } from '../db/prisma'
 import { clearState, listStates, setState } from '../db/bot-state'
 import { extractLinks, type ExtractedLink } from '../links/links'
 import { requestDelete } from '../telegram/batched-deleter'
+import { ChatBlockedError, isChatRejection } from '../telegram/rate-limiter'
+import { limiter } from '../telegram/install-rate-limiter'
 import { BatchCollector } from '../cleaner/batch-collector'
 import {
   BATCH_OK,
@@ -48,9 +50,14 @@ interface Claim {
 
 const STATUS_PREFIX = 'batch-status:'
 
-/** Telegram refused this specific message for good (bad request / blocked) — don't retry. */
+/** Telegram refused this specific message for good (e.g. bad request) — don't retry it. */
 const isPermanent = (err: unknown) =>
   err instanceof TelegramError && err.code >= 400 && err.code < 500 && err.code !== 429
+
+/** The whole chat is unreachable (user blocked the bot / chat gone) — stop sending to it. */
+const isChatDead = (err: unknown) => err instanceof ChatBlockedError || isChatRejection(err)
+
+type SendResult = 'sent' | 'failed' | 'chat-dead'
 
 let telegramRef: Telegram | null = null
 
@@ -64,9 +71,8 @@ export const decoupleListener: MessageListener = (ctx) => {
   const msg = ctx.message
   const chatId = ctx.chat.id
 
-  // groups are only cleaned when explicitly allowed — otherwise the bot would wipe every
-  // message in any group it's admin in
-  if (ctx.chat.type !== 'private' && !cleanGroupIds.has(chatId)) return
+  // private chats only (groups are left by the privateOnly middleware before reaching here)
+  if (ctx.chat.type !== 'private') return
   if (!isContentMessage(msg) || isCommand(msg)) return
 
   telegramRef ??= ctx.telegram
@@ -111,23 +117,29 @@ export const claimLinks = async (chatId: number, items: BatchItem[]): Promise<Cl
   }
 }
 
-/** Post one outbox link. Returns false if it failed for good (claim released). */
-const sendClaim = async (telegram: Telegram, chatId: number, claim: Claim) => {
+/**
+ * Post one outbox link.
+ * - `sent`: posted and recorded
+ * - `failed`: this link was refused for good → claim released (the user can resend it)
+ * - `chat-dead`: the chat blocked us / is gone → claim KEPT in the outbox (sent when the user
+ *   writes again), and the caller must stop sending to this chat
+ * Other failures (network, limiter gave up) keep the claim for the next start.
+ */
+const sendClaim = async (telegram: Telegram, chatId: number, claim: Claim): Promise<SendResult> => {
   try {
     const sent = await telegram.sendMessage(chatId, claim.display)
     await prisma.processedLink.update({
       where: { id: claim.id },
       data: { messageId: sent.message_id },
     })
-    return true
+    return 'sent'
   } catch (err) {
+    if (isChatDead(err)) return 'chat-dead'
     console.error(`[clean] could not post ${claim.display} to ${chatId}: ${String(err)}`)
-    // permanent → release so the user can resend; otherwise it stays in the outbox and is
-    // re-sent on the next start
     if (isPermanent(err)) {
       await prisma.processedLink.deleteMany({ where: { id: claim.id } }).catch(() => {})
     }
-    return false
+    return 'failed'
   }
 }
 
@@ -149,10 +161,13 @@ export async function processBatch(telegram: Telegram, chatId: number, items: Ba
   const stats = { found, fresh: claims.length }
 
   // queued after the deletion in the chat's FIFO lane → shows up once the originals are gone
-  const status = await telegram.sendMessage(chatId, processingText()).catch((err) => {
+  let status: { message_id: number } | null = null
+  try {
+    status = await telegram.sendMessage(chatId, processingText())
+  } catch (err) {
+    if (isChatDead(err)) return // links stay in the outbox until the user writes again
     console.error(`[clean] status message failed in ${chatId}: ${String(err)}`)
-    return null
-  })
+  }
   const statusKey = status ? `${STATUS_PREFIX}${chatId}:${status.message_id}` : null
   if (status && statusKey) {
     await setState(statusKey, { chatId, messageId: status.message_id }).catch(() => {})
@@ -161,10 +176,17 @@ export async function processBatch(telegram: Telegram, chatId: number, items: Ba
       .catch((err) => console.error(`[clean] status edit failed in ${chatId}: ${String(err)}`))
   }
 
-  // one at a time: keeps order and never floods the chat's queue, however big the batch
+  // one at a time (each awaited): keeps order, never floods the chat's queue however big the
+  // batch, and stops at the first sign the chat rejects us
   let failed = 0
   for (const claim of claims) {
-    if (!(await sendClaim(telegram, chatId, claim))) failed++
+    const result = await sendClaim(telegram, chatId, claim)
+    if (result === 'chat-dead') {
+      console.warn(`[clean] chat ${chatId} rejected the bot; remaining links kept in the outbox`)
+      if (statusKey) await clearState(statusKey).catch(() => {})
+      return
+    }
+    if (result === 'failed') failed++
   }
 
   if (status && statusKey) {
@@ -185,36 +207,59 @@ export const batchActions = () => {
   })
 }
 
-/**
- * On startup: delete status messages stranded by the previous run, then re-send every link still
- * in the outbox (in order, per chat, paced).
- */
-export const resumeOutbox = async (telegram: Telegram) => {
-  telegramRef ??= telegram
+/** On startup: delete status messages stranded by the previous run. */
+export const cleanupStaleStatuses = async (telegram: Telegram) => {
   for (const { key, value } of await listStates<{ chatId: number; messageId: number }>(
     STATUS_PREFIX
   )) {
     requestDelete(telegram, value.chatId, value.messageId)
     await clearState(key).catch(() => {})
   }
+}
 
-  const pending = await prisma.processedLink.findMany({
-    where: { messageId: null },
-    orderBy: { id: 'asc' },
-  })
-  if (!pending.length) return
-  console.log(`[clean] re-sending ${pending.length} unsent link(s) from the outbox`)
+let resuming = false
+const requested = new Set<number | 'all'>()
 
-  const byChat = new Map<number, Claim[]>()
-  for (const doc of pending) {
-    const chatId = Number(doc.chatId)
-    const list = byChat.get(chatId) ?? []
-    list.push({ id: doc.id, display: doc.display })
-    byChat.set(chatId, list)
+/**
+ * Re-send links still in the outbox (crash, Telegram trouble, or a chat that blocked us and has
+ * now written again). Strictly sequential — one chat after another, one link after another — so
+ * a restart never produces a burst. `onlyChatId` limits it to one chat. Requests arriving while
+ * a pass runs are queued, not lost.
+ */
+export const resumeOutbox = async (telegram: Telegram, onlyChatId?: number) => {
+  telegramRef ??= telegram
+  requested.add(onlyChatId ?? 'all')
+  if (resuming) return
+  resuming = true
+  try {
+    for (let next = first(requested); next !== undefined; next = first(requested)) {
+      requested.delete(next)
+      await resumePass(telegram, next === 'all' ? undefined : next)
+    }
+  } finally {
+    resuming = false
   }
-  for (const [chatId, claims] of byChat) {
-    void (async () => {
-      for (const claim of claims) await sendClaim(telegram, chatId, claim)
-    })()
+}
+
+const first = <T>(set: Set<T>): T | undefined => set.values().next().value
+
+const resumePass = async (telegram: Telegram, onlyChatId?: number) => {
+  const chats = await prisma.processedLink.findMany({
+    where: { messageId: null, ...(onlyChatId ? { chatId: BigInt(onlyChatId) } : {}) },
+    distinct: ['chatId'],
+    select: { chatId: true },
+  })
+  for (const { chatId: big } of chats) {
+    const chatId = Number(big)
+    if (limiter.isBlocked(chatId)) continue // no call at all until the user writes again
+    const pending = await prisma.processedLink.findMany({
+      where: { chatId: big, messageId: null },
+      orderBy: { id: 'asc' },
+    })
+    if (pending.length) console.log(`[clean] re-sending ${pending.length} link(s) to ${chatId}`)
+    for (const doc of pending) {
+      const result = await sendClaim(telegram, chatId, { id: doc.id, display: doc.display })
+      if (result === 'chat-dead') break
+    }
   }
 }

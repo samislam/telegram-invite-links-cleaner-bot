@@ -11,6 +11,7 @@ import { env } from '../service/validate-env'
 import { prisma } from '../db/prisma'
 import { requestDelete } from '../telegram/batched-deleter'
 import { fireAndForget } from '../utils/fire-and-forget'
+import { onCooldown } from '../utils/command-cooldown'
 import { isOwner } from './is-owner'
 import { LIST_CB, LIST_PAGE_SIZE, clampPage, renderListPage, type ListItem } from './list-render'
 import { NOTIF_DISMISS, NOTIF_OPEN_LIST, dismissNotification } from './new-link-notification'
@@ -60,6 +61,7 @@ const isNotModified = (err: unknown) =>
 export const listCommand = () => {
   bot.command('list', (ctx) => {
     if (!isOwner(ctx.from?.id) || ctx.chat.type !== 'private') return
+    if (onCooldown(ctx.chat.id, 'list')) return
     fireAndForget(sendList(ctx.telegram), 'list')
     // keep the owner's chat tidy: remove the "/list" command message itself
     requestDelete(ctx.telegram, ctx.chat.id, ctx.message.message_id)

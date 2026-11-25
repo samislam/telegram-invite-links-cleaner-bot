@@ -32,7 +32,10 @@ const queueFlush = (telegram: Telegram, chatId: number) => {
     else pending.delete(chatId)
     return { chat_id: chatId, message_ids: batch }
   }).catch((err) => {
-    // e.g. older than 48 h, or no delete rights in a group — nothing to retry
+    // the job may have been rejected WITHOUT running (queue full, chat blocked, shutdown): clear
+    // the flag so later deletions for this chat aren't stuck behind a flush that never comes
+    flushQueued.delete(chatId)
+    // e.g. older than 48 h, chat blocked — nothing to retry
     console.error(`[delete] failed in chat ${chatId}: ${String(err)}`)
   })
 }

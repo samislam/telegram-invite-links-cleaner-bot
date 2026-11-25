@@ -1,102 +1,210 @@
 # telegram-invite-links-cleaner-bot
 
-A bot that keeps a clean base of links: send or forward it messages, and it keeps exactly one
-bot message per unique link and deletes everything else. Supports multiple users (each chat has
-its own link base).
+A Telegram bot that keeps a **clean list of links**: forward it messages full of links and it
+keeps exactly one copy of each new link and deletes everything else. Every user gets their own
+clean list. The owner additionally gets a private, paginated list of all group/channel links
+that other people send to the bot.
 
-## Setup
+Built to **never get the bot banned**: every Telegram call goes through one rate limiter that
+paces messages well below Telegram's limits and fully respects flood waits (see
+[Anti-ban](#anti-ban-how-the-bot-respects-telegram)).
 
-1. Copy `.env.example` to `.env.local` (Bun loads it automatically — never commit it).
-2. Get a bot token from **@BotFather** and fill in `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`.
-3. Keep `DATABASE_URL="file:./data/bot.db"` — a local SQLite file, no database server needed.
-4. Install and run (requires [Bun](https://bun.sh/)):
+---
 
-```bash
-bun install      # also generates the Prisma client
-bun start        # applies pending migrations, then starts (or: bun dev)
-bun test         # unit + SQLite integration tests
-bun run typecheck
+## Quick start
+
+Requires [Bun](https://bun.sh/).
+
+1. Create a bot with **@BotFather** → copy the token.
+2. `cp .env.example .env.local` and fill in `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`.
+3. Install and run:
+
+   ```bash
+   bun install    # also generates the database client
+   bun start      # creates/updates the SQLite database, then starts the bot
+   ```
+
+4. Open your bot in Telegram, press **Start**, send **`/id`** → it replies with a number.
+5. Put that number in `.env.local` as `OWNER_USER_ID=…` and restart (`Ctrl+C`, `bun start`).
+   You are now the owner: `/list` and new-link notifications are enabled.
+
+---
+
+## Using it
+
+### Cleaning links
+
+Forward the bot a bunch of messages — one with many links, many with one link, or a mix:
+
+```
+msg 1: "Join us! https://t.me/+AbC123xyz  and t.me/coolchannel"
+msg 2: "🔥 https://t.me/+AbC123xyz 🔥"         ← same invite again
+msg 3: (photo) caption: "t.me/+NewOne456"
+msg 4: "hello everyone"                         ← no link
+msg 5: "https://t.me/+OldLink789"               ← you sent it last week
 ```
 
-Database: SQLite through Prisma 7 (`prisma/schema.prisma`). After changing the schema run
-`bun run db:migrate` to create a migration; `bun start` applies pending migrations.
+Messages arriving less than ~2.5 s apart are treated as **one batch**. For that batch:
 
-Restart the process after changing `.env.local`.
+1. Your messages are deleted and `⏳ Processing...` appears.
+2. It changes to:
+   ```
+   Found 5 links
+   2 duplicates
+   3 new
 
-## How it works
+   Sending now the cleaned links...
+   ```
+3. The new links arrive one by one (about one per second):
+   ```
+   https://t.me/+AbC123xyz
+   https://t.me/coolchannel
+   https://t.me/+NewOne456
+   ```
+4. The status message disappears and a result appears; **OK** deletes it:
+   ```
+   ✅ Successfully processed 5 links
+   2 duplicates
+   3 new                         [ OK ]
+   ```
 
-Send the bot `https://example.com` → it deletes your message and posts `https://example.com`.
-Send the same link again → your message is deleted, nothing is posted. Send `Hello` → deleted.
-Send a message containing several links → each new link is posted as its own message.
+What counts as a duplicate: `http://`/`https://`, `www.`, trailing slashes and punctuation are
+ignored; `telegram.me` = `t.me`; `t.me/joinchat/X` = `t.me/+X`; usernames are
+case-insensitive. Links in **photo/video captions** and links **hidden behind words** are found
+too. A batch with no links at all is just deleted (no status/result messages).
 
-- Links are read from Telegram's own link detection: plain links, links in **captions** of
-  photos/videos/files, and links **hidden behind words** all count.
-- `https://`, `www.`, trailing slashes and trailing punctuation don't create duplicates.
-  `t.me/joinchat/X` and `t.me/+X` are the same invite; `telegram.me` = `t.me`; usernames are
-  case-insensitive.
-- Your original message is deleted **only after** its new links were posted. If posting fails,
-  the original is kept so nothing is lost.
-- `/commands` are never deleted.
-- `ONLY_JOIN_LINKS=true` keeps only Telegram join links (`t.me/+…`, `t.me/joinchat/…`,
-  `t.me/addlist/…`, `t.me/<username>`; a post link `t.me/chan/123` is kept as `t.me/chan`).
+`ONLY_JOIN_LINKS=true` keeps only Telegram join links (`t.me/+…`, `t.me/joinchat/…`,
+`t.me/addlist/…`, `t.me/<name>`; a post link `t.me/chan/123` becomes `t.me/chan`).
 
-### Groups
+### Links other people send (owner only)
 
-Private chats are always cleaned. A group is cleaned **only** if its id is in `CLEAN_GROUP_IDS`
-(the bot deletes every non-link message there, so this is opt-in). The bot must be an admin with
-"delete messages" rights, and needs privacy mode off (@BotFather → Bot Settings → Group Privacy)
-to see ordinary messages.
+Anyone can use the bot for their own clean list. Separately, every **group or channel link**
+another user sends is saved once for the owner — who sent it first (name, @username, id), when,
+and how many people sent it. Other links (Google, person usernames, …) are ignored.
+
+- `t.me/+…`, `t.me/joinchat/…`, `t.me/addlist/…` are always groups/channels/folders.
+- Public `t.me/name` links look exactly like person/bot usernames, so each username is verified
+  **once** in the background (one lookup every ≥ 10 s, max 300/day) and only shown once Telegram
+  confirms it's a channel or group (its title is shown too).
+
+When a new one arrives, the owner gets:
+
+```
+🔔 You got a new link
+   [📥 Open list]  [✖️ Dismiss]
+```
+
+Only one is ever on screen — ten people sending links in that minute still means one
+notification. It deletes itself after 60 s (or on Dismiss).
+
+### `/list` (owner only)
+
+```
+📥 Collected links · page 1/3 · 27 total
+
+1. https://t.me/+NewOne456
+📢 private invite
+👤 Ahmad Ali · @ahmad · id 5512345678
+🕒 26 Nov 2026, 14:32 · sent by 3 people
+...
+ [◀️ Prev] [1/3] [Next ▶️]
+ [🔄 Refresh]  [✖️ Close]
+```
+
+Newest first, 10 per page; the buttons edit the same message. Only the owner sees `/list` in
+the command menu — anyone else typing it gets no reply.
 
 ### Commands
 
-- `/id` — replies with the chat id (use it for `OWNER_USER_ID` / `CLEAN_GROUP_IDS`).
-- `/list` — **owner only** (see below).
+| Command  | Who      | What                                                       |
+| -------- | -------- | ---------------------------------------------------------- |
+| `/start` | everyone | short intro                                                |
+| `/help`  | everyone | how to use it                                              |
+| `/id`    | everyone | replies with the chat id only (use it for `OWNER_USER_ID`) |
+| `/list`  | owner    | collected group/channel links                              |
 
-### Collected links (owner only)
+Repeating the same command within 5 s gets no second reply.
 
-Set `OWNER_USER_ID` to your user id (send `/id` to the bot in private) and press `/start` once.
+### Groups
 
-- Every Telegram **group/channel** link that other users send to the bot is collected once,
-  globally, with who sent it first (name, @username, id), when, and how many people sent it.
-  Other links (Google, person usernames, …) are ignored.
-  - `t.me/+…`, `t.me/joinchat/…`, `t.me/addlist/…` are always groups/channels/folders.
-  - Public `t.me/name` links look the same as person/bot usernames, so each username is
-    verified once with `getChat` in the background (one every 10 s, max 300/day) and only shown
-    when Telegram confirms it's a channel or group (its title is shown too).
-- `/list` shows them newest first, 10 per page, with Prev/Next/Refresh/Close buttons. Only your
-  chat has `/list` in its command menu; anyone else using it gets no reply.
-- When a new link arrives you get **"🔔 You got a new link"** with _Open list_ / _Dismiss_.
-  Only one is ever on screen: more links while it's showing send nothing. It deletes itself
-  after 60 s (or on Dismiss); the next new link after that sends a fresh one.
+The bot works in **private chats only**. If someone adds it to a group it posts a 3-line note
+(what it is + a link to its private chat) and leaves. Re-adding it within an hour makes it leave
+silently. In channels it leaves without posting.
+
+---
+
+## Configuration
+
+All settings live in `.env.local` — see [`.env.example`](.env.example) for every option with
+its default. The ones you normally set: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`,
+`OWNER_USER_ID`, `OWNER_TIMEZONE`, `ONLY_JOIN_LINKS`. Restart after changing anything.
+
+The database is a single SQLite file (`data/bot.db` by default): per-user link lists, the
+outbox of links still to send, collected links, and the rate limiter's saved state.
+**Back it up** — deleting it means every link is "new" again.
+
+---
 
 ## Deployment (pm2)
 
-On the server (with [Bun](https://bun.sh/) and `pm2` installed):
+On the server (Bun + `pm2` installed):
 
 ```bash
 git clone <repo> && cd link_cleaner_bot
-cp .env.example .env.local   # fill in the token etc. (pm2 runs with NODE_ENV=production,
-                             # so Bun loads .env.production / .env.local — not .env.development)
-bun run deploy               # install (frozen lockfile) → migrate → start/reload under pm2
+cp .env.example .env.local   # fill it in. pm2 runs with NODE_ENV=production, so Bun loads
+                             # .env.production / .env.local (NOT .env.development)
+bun run deploy               # install (frozen lockfile) → migrate DB → start/reload in pm2
 pm2 save && pm2 startup      # once: keep it running across reboots
 ```
 
-Update later with `git pull && bun run deploy`. Logs: `pm2 logs link-cleaner-bot`.
+Update later: `git pull && bun run deploy`. Logs: `pm2 logs link-cleaner-bot`.
 
-Run **one** instance only (the pm2 file enforces it): two processes on the same token conflict
-and double every message. Back up `data/bot.db` — it holds the link bases, outbox and flood state.
+Run **one** copy per bot token. The pm2 file enforces a single process, and the bot also takes
+a lock in the database: a second copy (e.g. `bun dev` on your laptop with the production token
+and the same database) refuses to start. Never run two copies against the same token even with
+different databases — Telegram allows only one poller per token.
 
-## Telegram limits (anti-ban)
+---
 
-Every Bot API call goes through one rate limiter (`src/telegram/rate-limiter.ts`):
+## Anti-ban: how the bot respects Telegram
 
-- one request at a time, ≥ 50 ms apart (~20/s; Telegram's ceiling is ~30/s);
-- the same private chat ≥ 1.1 s apart, the same group ≥ 3.1 s apart (Telegram: ~1 msg/s per
-  chat, 20 msgs/min per group);
-- on **429 Too Many Requests** everything stops for `retry_after` × 1.2 + 2 s, the pause is saved
-  in the database so a restart cannot skip it, and pacing slows down and recovers gradually;
-- on **403** (user blocked the bot) that chat's queue is dropped instead of retried;
-- deletions are batched (`deleteMessages`, up to 100 per call);
-- bounded per-chat queues, so a flood of forwards can't build an endless backlog.
+Every Telegram call — sends, edits, deletes, button answers, lookups — goes through **one rate
+limiter** (`src/telegram/rate-limiter.ts`). There is no other path to Telegram.
 
-Large batches are therefore processed gradually: that's intentional.
+- **One request at a time**, at least 50 ms apart (~20/s; Telegram allows ~30/s).
+- **Per chat**: ≥ 1.1 s between calls to the same private chat (Telegram: ~1/s), ≥ 4 s for
+  groups/usernames (Telegram: 20/min). Big batches are therefore deliberately slow — 100 new
+  links take about 2 minutes.
+- **Flood waits (429)**: everything stops for `retry_after × 1.2 + 2 s`; the pause is saved in
+  the database so a restart can't skip it. Afterwards the bot runs at half speed (or slower
+  after repeated 429s), recovering gradually over ~15-minute steps — also saved.
+- **Username lookups** are never retried after a 429; lookups then pause for at least an hour.
+  They also always keep their 10 s gap and their 300/day budget, whatever users send.
+- **Users who block the bot** (403 / Telegram's "blocked" update): the bot stops calling them
+  immediately — no more attempts, even after restarts — until they write to it again. Their
+  undelivered links wait in the outbox and are sent then.
+- **Loops are sequential**: each message in a batch is sent only after the previous one
+  finished; the outbox is resent one chat at a time after a restart — never a burst.
+- **Bounded queues** (per chat and in total); button answers that would arrive too late are
+  dropped instead of sent.
+- **One instance only** (pm2 + database lock); a bad token or a second poller makes the bot wait
+  60 s before exiting, so pm2 can't restart it in a fast loop. Restarts back off exponentially.
+
+---
+
+## Development
+
+```bash
+bun dev               # migrate + run with auto-restart
+bun test              # unit tests + SQLite integration tests (throwaway database)
+bun run typecheck
+bun run lint          # ESLint (type-aware; flags un-awaited promises)
+bun run format        # Prettier
+bun run check         # all of the above
+bun run db:migrate    # after editing prisma/schema.prisma: create + apply a migration
+```
+
+Layout: `src/telegram/` rate limiter and batched deletes · `src/listeners/` commands and the
+cleaner · `src/cleaner/` batching and texts · `src/collector/` collected links and username
+verification · `src/owner/` `/list` and notifications · `src/links/` link parsing ·
+`src/db/` Prisma client and state · `prisma/` schema and migrations.

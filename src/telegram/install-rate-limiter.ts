@@ -9,10 +9,22 @@
  */
 import { Telegram } from 'telegraf'
 import { env } from '../service/validate-env'
-import { TelegramRateLimiter } from './rate-limiter'
-import { dbFloodStore } from '../db/flood-store'
+import { TelegramRateLimiter, type ScheduleOptions } from './rate-limiter'
+import { dbLimiterStore } from '../db/limiter-store'
 
 const EXEMPT_METHODS = new Set(['getUpdates'])
+
+/**
+ * Per-method rules:
+ * - getChat (username lookups) is among Telegram's most tightly limited operations: never retry
+ *   it after a 429 — the verifier backs off on its own, for much longer.
+ * - answerCallbackQuery is useless after ~10 s (the button spinner is gone): drop it instead of
+ *   sending a pile of stale answers when a flood wait ends.
+ */
+const METHOD_OPTIONS: Record<string, ScheduleOptions> = {
+  getChat: { retryOn429: false },
+  answerCallbackQuery: { staleAfterMs: 10_000 },
+}
 
 type CallApi = Telegram['callApi']
 // always invoked as originalCallApi.call(telegramInstance, …), so `this` is bound correctly
@@ -25,7 +37,8 @@ export const limiter = new TelegramRateLimiter({
   groupChatIntervalMs: env.TG_GROUP_CHAT_INTERVAL_MS,
   maxRetries: env.TG_MAX_RETRIES,
   maxQueuePerChat: env.TG_MAX_QUEUE_PER_CHAT,
-  floodStore: dbFloodStore,
+  maxQueueTotal: env.TG_MAX_QUEUE_TOTAL,
+  store: dbLimiterStore,
 })
 
 let installed = false
@@ -36,8 +49,11 @@ export const installRateLimiter = () => {
   Telegram.prototype.callApi = function (this: Telegram, method, payload, options) {
     if (EXEMPT_METHODS.has(method)) return originalCallApi.call(this, method, payload, options)
     const chatId = (payload as { chat_id?: unknown } | undefined)?.chat_id
-    return limiter.schedule<unknown>(method, chatId, () =>
-      originalCallApi.call(this, method, payload, options)
+    return limiter.schedule<unknown>(
+      method,
+      chatId,
+      () => originalCallApi.call(this, method, payload, options),
+      METHOD_OPTIONS[method]
     ) as ReturnType<CallApi>
   } as CallApi
 }

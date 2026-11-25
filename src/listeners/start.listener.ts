@@ -1,9 +1,11 @@
 import { bot } from '../lib/bot'
 import { env } from '../service/validate-env'
 import { fireAndForget } from '../utils/fire-and-forget'
+import { onCooldown } from '../utils/command-cooldown'
 
 export const startListener = () => {
   return bot.start((ctx) => {
+    if (onCooldown(ctx.chat.id, 'start')) return
     const what = env.ONLY_JOIN_LINKS ? 'Telegram invite links' : 'links'
     const message = [
       '*Hello!*',

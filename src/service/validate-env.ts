@@ -16,8 +16,6 @@ export const env = cleanEnv(process.env, {
   /** Public t.me/name links are verified with one getChat each — slowly and with a daily cap. */
   USERNAME_CHECK_INTERVAL_MS: num({ default: 10_000 }),
   USERNAME_CHECKS_PER_DAY: num({ default: 300 }),
-  /** Comma-separated group ids the bot may clean. Private chats are always cleaned. */
-  CLEAN_GROUP_IDS: str({ default: '' }),
   /** Messages arriving less than this apart are processed as one batch. */
   BATCH_IDLE_MS: num({ default: 2500 }),
   /** A batch closes at most this long after its first message. */
@@ -29,15 +27,9 @@ export const env = cleanEnv(process.env, {
   /** Min gap between calls to the same private chat (Telegram: ~1 msg/s per chat). */
   TG_PRIVATE_CHAT_INTERVAL_MS: num({ default: 1100 }),
   /** Min gap between calls to the same group/channel (Telegram: 20 msgs/min per group). */
-  TG_GROUP_CHAT_INTERVAL_MS: num({ default: 3100 }),
+  TG_GROUP_CHAT_INTERVAL_MS: num({ default: 4000 }),
   TG_MAX_RETRIES: num({ default: 5 }),
   TG_MAX_QUEUE_PER_CHAT: num({ default: 500 }),
+  /** Max queued API calls in total (all chats). */
+  TG_MAX_QUEUE_TOTAL: num({ default: 5000 }),
 })
-
-export const cleanGroupIds = new Set(
-  env.CLEAN_GROUP_IDS.split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter(Number.isFinite)
-)

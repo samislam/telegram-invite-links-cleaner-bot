@@ -1,8 +1,10 @@
 import { bot } from '../lib/bot'
 import { fireAndForget } from '../utils/fire-and-forget'
+import { onCooldown } from '../utils/command-cooldown'
 
 export const helpListener = () => {
   return bot.command('help', (ctx) => {
+    if (onCooldown(ctx.chat.id, 'help')) return
     fireAndForget(
       ctx.reply(
         [
