@@ -15,6 +15,8 @@ import { dbFloodStore } from '../db/flood-store'
 const EXEMPT_METHODS = new Set(['getUpdates'])
 
 type CallApi = Telegram['callApi']
+// always invoked as originalCallApi.call(telegramInstance, …), so `this` is bound correctly
+// eslint-disable-next-line @typescript-eslint/unbound-method
 const originalCallApi: CallApi = Telegram.prototype.callApi
 
 export const limiter = new TelegramRateLimiter({
@@ -34,7 +36,7 @@ export const installRateLimiter = () => {
   Telegram.prototype.callApi = function (this: Telegram, method, payload, options) {
     if (EXEMPT_METHODS.has(method)) return originalCallApi.call(this, method, payload, options)
     const chatId = (payload as { chat_id?: unknown } | undefined)?.chat_id
-    return limiter.schedule(method, chatId, () =>
+    return limiter.schedule<unknown>(method, chatId, () =>
       originalCallApi.call(this, method, payload, options)
     ) as ReturnType<CallApi>
   } as CallApi

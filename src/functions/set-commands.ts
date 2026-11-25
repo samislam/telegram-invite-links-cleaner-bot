@@ -18,7 +18,7 @@ const OWNER_COMMANDS: BotCommand[] = [
 
 const same = (a: BotCommand[], b: BotCommand[]) =>
   a.length === b.length &&
-  a.every((c, i) => c.command === b[i]!.command && c.description === b[i]!.description)
+  a.every((c, i) => c.command === b[i].command && c.description === b[i].description)
 
 /** Only calls setMyCommands when a list actually changed (no writes on every restart). */
 const sync = async (commands: BotCommand[], scope?: BotCommandScope) => {
@@ -33,7 +33,9 @@ export const setCommands = async () => {
       await sync(OWNER_COMMANDS, { type: 'chat', chat_id: env.OWNER_USER_ID })
     } catch (err) {
       // fails until the owner has pressed /start on the bot
-      console.warn(`[bot] could not set the owner's command menu (press /start first): ${String(err)}`)
+      console.warn(
+        `[bot] could not set the owner's command menu (press /start first): ${String(err)}`
+      )
     }
   }
 }

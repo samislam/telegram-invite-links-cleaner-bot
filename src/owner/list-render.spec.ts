@@ -36,19 +36,34 @@ describe('renderListPage', () => {
   })
 
   test('respects the timezone', () => {
-    const { text } = renderListPage({ items: [item()], page: 0, total: 1, timeZone: 'Asia/Damascus' })
+    const { text } = renderListPage({
+      items: [item()],
+      page: 0,
+      total: 1,
+      timeZone: 'Asia/Damascus',
+    })
     expect(text).toContain('17:32')
   })
 
   test('shows sender count only when more than one person sent it', () => {
     const one = renderListPage({ items: [item()], page: 0, total: 1, timeZone: 'UTC' }).text
-    const many = renderListPage({ items: [item({ senderCount: 3 })], page: 0, total: 1, timeZone: 'UTC' }).text
+    const many = renderListPage({
+      items: [item({ senderCount: 3 })],
+      page: 0,
+      total: 1,
+      timeZone: 'UTC',
+    }).text
     expect(one).not.toContain('sent by')
     expect(many).toContain('sent by 3 people')
   })
 
   test('unknown sender (migrated links)', () => {
-    const { text } = renderListPage({ items: [item({ firstSender: null })], page: 0, total: 1, timeZone: 'UTC' })
+    const { text } = renderListPage({
+      items: [item({ firstSender: null })],
+      page: 0,
+      total: 1,
+      timeZone: 'UTC',
+    })
     expect(text).toContain('unknown sender')
   })
 
@@ -56,24 +71,44 @@ describe('renderListPage', () => {
     const first = renderListPage({ items: [item()], page: 0, total: 25, timeZone: 'UTC' })
     expect(buttons(first)).toEqual([LIST_CB.noop, LIST_CB.page(1), LIST_CB.page(0), LIST_CB.close])
     const middle = renderListPage({ items: [item()], page: 1, total: 25, timeZone: 'UTC' })
-    expect(buttons(middle)).toEqual([LIST_CB.page(0), LIST_CB.noop, LIST_CB.page(2), LIST_CB.page(1), LIST_CB.close])
+    expect(buttons(middle)).toEqual([
+      LIST_CB.page(0),
+      LIST_CB.noop,
+      LIST_CB.page(2),
+      LIST_CB.page(1),
+      LIST_CB.close,
+    ])
     const last = renderListPage({ items: [item()], page: 2, total: 25, timeZone: 'UTC' })
     expect(buttons(last)).toEqual([LIST_CB.page(1), LIST_CB.noop, LIST_CB.page(2), LIST_CB.close])
   })
 
   test('numbering continues across pages; empty state', () => {
-    expect(renderListPage({ items: [item()], page: 1, total: 11, timeZone: 'UTC' }).text).toContain('<b>11.</b>')
-    expect(renderListPage({ items: [], page: 0, total: 0, timeZone: 'UTC' }).text).toContain('No links collected yet')
+    expect(renderListPage({ items: [item()], page: 1, total: 11, timeZone: 'UTC' }).text).toContain(
+      '<b>11.</b>'
+    )
+    expect(renderListPage({ items: [], page: 0, total: 0, timeZone: 'UTC' }).text).toContain(
+      'No links collected yet'
+    )
   })
 
   test('message stays under Telegram 4096-char limit with 10 long entries', () => {
     const long = item({
       display: 'https://t.me/+' + 'A'.repeat(40),
       chatTitle: 'T'.repeat(128),
-      firstSender: { id: 1234567890, firstName: 'F'.repeat(64), lastName: 'L'.repeat(64), username: 'u'.repeat(32) },
+      firstSender: {
+        id: 1234567890,
+        firstName: 'F'.repeat(64),
+        lastName: 'L'.repeat(64),
+        username: 'u'.repeat(32),
+      },
       senderCount: 2,
     })
-    const { text } = renderListPage({ items: Array(10).fill(long), page: 0, total: 10, timeZone: 'UTC' })
+    const { text } = renderListPage({
+      items: Array(10).fill(long),
+      page: 0,
+      total: 10,
+      timeZone: 'UTC',
+    })
     expect(text.replace(/<[^>]+>/g, '').length).toBeLessThan(4096)
   })
 

@@ -65,7 +65,7 @@ describe('BatchCollector', () => {
     collector.add(1, 2)
     await Bun.sleep(150)
     expect(runs).toHaveLength(2)
-    expect(runs[1]!.startedAt).toBeGreaterThanOrEqual(runs[0]!.endedAt!)
+    expect(runs[1].startedAt).toBeGreaterThanOrEqual(runs[0].endedAt!)
     expect(collector.activeChats).toBe(0)
   })
 })

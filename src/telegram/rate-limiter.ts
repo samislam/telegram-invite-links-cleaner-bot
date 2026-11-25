@@ -80,13 +80,13 @@ const MAX_NETWORK_BACKOFF_SECONDS = 60
 const GLOBAL_LANE = 'global'
 
 export const laneKeyFor = (chatId: unknown): string =>
-  chatId === undefined || chatId === null || chatId === '' ? GLOBAL_LANE : `chat:${chatId}`
+  typeof chatId === 'number' || (typeof chatId === 'string' && chatId !== '')
+    ? `chat:${chatId}`
+    : GLOBAL_LANE
 
 /** Positive ids are users (private chats); negative ids and @usernames are groups/channels. */
 const isPrivateChat = (chatId: unknown) =>
-  typeof chatId === 'number'
-    ? chatId > 0
-    : typeof chatId === 'string' && /^\d+$/.test(chatId)
+  typeof chatId === 'number' ? chatId > 0 : typeof chatId === 'string' && /^\d+$/.test(chatId)
 
 export const isFloodError = (err: unknown): err is TelegramError =>
   err instanceof TelegramError && err.code === 429
@@ -292,8 +292,7 @@ export class TelegramRateLimiter {
     }
 
     if (isTransient(err)) {
-      const backoffMs =
-        Math.min(MAX_NETWORK_BACKOFF_SECONDS, 2 ** job.attempts) * this.secondMs
+      const backoffMs = Math.min(MAX_NETWORK_BACKOFF_SECONDS, 2 ** job.attempts) * this.secondMs
       lane.nextAt = Math.max(lane.nextAt, Date.now() + backoffMs)
       this.log(
         'warn',

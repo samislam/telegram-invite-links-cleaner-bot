@@ -12,8 +12,8 @@ export const processTerminateListener = () => {
     await prisma.$disconnect().catch(() => {})
     process.exit(0)
   }
-  process.once('SIGINT', shutdown('SIGINT'))
-  process.once('SIGTERM', shutdown('SIGTERM'))
+  process.once('SIGINT', () => void shutdown('SIGINT')())
+  process.once('SIGTERM', () => void shutdown('SIGTERM')())
 
   // log instead of crashing: a crash loop (restart → burst of calls) is itself risky
   process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]', reason))

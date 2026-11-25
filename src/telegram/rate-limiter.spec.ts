@@ -33,8 +33,8 @@ describe('TelegramRateLimiter', () => {
       [1, 2, 3].map(() => limiter.schedule('sendMessage', 42, async () => times.push(Date.now())))
     )
     limiter.stop()
-    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(38)
-    expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(38)
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(38)
+    expect(times[2] - times[1]).toBeGreaterThanOrEqual(38)
   })
 
   test('groups are paced slower than private chats', async () => {
@@ -45,7 +45,7 @@ describe('TelegramRateLimiter', () => {
       [1, 2].map(() => limiter.schedule('sendMessage', -100123, async () => times.push(Date.now())))
     )
     limiter.stop()
-    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(78)
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(78)
   })
 
   test('different chats do not wait for each other', async () => {

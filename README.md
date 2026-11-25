@@ -66,7 +66,7 @@ Set `OWNER_USER_ID` to your user id (send `/id` to the bot in private) and press
     when Telegram confirms it's a channel or group (its title is shown too).
 - `/list` shows them newest first, 10 per page, with Prev/Next/Refresh/Close buttons. Only your
   chat has `/list` in its command menu; anyone else using it gets no reply.
-- When a new link arrives you get **"🔔 You got a new link"** with *Open list* / *Dismiss*.
+- When a new link arrives you get **"🔔 You got a new link"** with _Open list_ / _Dismiss_.
   Only one is ever on screen: more links while it's showing send nothing. It deletes itself
   after 60 s (or on Dismiss); the next new link after that sends a fresh one.
 

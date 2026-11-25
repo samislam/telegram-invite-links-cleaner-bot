@@ -20,8 +20,22 @@ export interface MessageContent {
 
 /** Keys that mark a user-content message (as opposed to service messages like joins/pins). */
 const CONTENT_KEYS = [
-  'text', 'photo', 'video', 'document', 'animation', 'audio', 'voice', 'sticker',
-  'video_note', 'poll', 'contact', 'location', 'venue', 'dice', 'story', 'paid_media',
+  'text',
+  'photo',
+  'video',
+  'document',
+  'animation',
+  'audio',
+  'voice',
+  'sticker',
+  'video_note',
+  'poll',
+  'contact',
+  'location',
+  'venue',
+  'dice',
+  'story',
+  'paid_media',
 ] as const
 
 export const isContentMessage = (msg: Message) => CONTENT_KEYS.some((k) => k in msg)

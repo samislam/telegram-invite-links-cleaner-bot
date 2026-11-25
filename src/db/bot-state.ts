@@ -8,7 +8,11 @@ export const getState = async <T>(key: string): Promise<T | null> => {
 
 export const setState = async (key: string, value: unknown) => {
   const json = JSON.stringify(value)
-  await prisma.botState.upsert({ where: { key }, create: { key, value: json }, update: { value: json } })
+  await prisma.botState.upsert({
+    where: { key },
+    create: { key, value: json },
+    update: { value: json },
+  })
 }
 
 export const clearState = async (key: string) => {

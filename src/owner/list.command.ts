@@ -102,13 +102,19 @@ export const listCommand = () => {
   bot.action(NOTIF_DISMISS, (ctx) => {
     if (!isOwner(ctx.from?.id)) return
     fireAndForget(ctx.answerCbQuery(), 'notify')
-    fireAndForget(dismissNotification(ctx.telegram, ctx.callbackQuery.message?.message_id), 'notify')
+    fireAndForget(
+      dismissNotification(ctx.telegram, ctx.callbackQuery.message?.message_id),
+      'notify'
+    )
   })
 
   bot.action(NOTIF_OPEN_LIST, (ctx) => {
     if (!isOwner(ctx.from?.id)) return
     fireAndForget(ctx.answerCbQuery(), 'notify')
-    fireAndForget(dismissNotification(ctx.telegram, ctx.callbackQuery.message?.message_id), 'notify')
+    fireAndForget(
+      dismissNotification(ctx.telegram, ctx.callbackQuery.message?.message_id),
+      'notify'
+    )
     fireAndForget(sendList(ctx.telegram), 'list')
   })
 }

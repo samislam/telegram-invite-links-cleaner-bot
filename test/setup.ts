@@ -15,7 +15,9 @@ process.env.OWNER_USER_ID = '999'
 
 const db = createClient({ url: process.env.DATABASE_URL })
 const migrationsDir = join(import.meta.dir, '..', 'prisma', 'migrations')
-for (const name of readdirSync(migrationsDir).filter((n) => /^\d/.test(n)).sort()) {
+for (const name of readdirSync(migrationsDir)
+  .filter((n) => /^\d/.test(n))
+  .sort()) {
   await db.executeMultiple(readFileSync(join(migrationsDir, name, 'migration.sql'), 'utf8'))
 }
 db.close()

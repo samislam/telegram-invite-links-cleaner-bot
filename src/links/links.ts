@@ -28,9 +28,27 @@ const TELEGRAM_HOSTS = new Set(['t.me', 'telegram.me', 'telegram.dog'])
 
 /** First path segments that are Telegram features, not usernames. */
 const RESERVED_PATHS = new Set([
-  'c', 's', 'share', 'proxy', 'socks', 'iv', 'setlanguage', 'addstickers', 'addemoji',
-  'addtheme', 'boost', 'bg', 'login', 'confirmphone', 'invoice', 'giftcode', 'm', 'contact',
-  'nft', 'joinchat', 'addlist',
+  'c',
+  's',
+  'share',
+  'proxy',
+  'socks',
+  'iv',
+  'setlanguage',
+  'addstickers',
+  'addemoji',
+  'addtheme',
+  'boost',
+  'bg',
+  'login',
+  'confirmphone',
+  'invoice',
+  'giftcode',
+  'm',
+  'contact',
+  'nft',
+  'joinchat',
+  'addlist',
 ])
 
 const USERNAME_RE = /^[A-Za-z][A-Za-z0-9_]{3,31}$/
@@ -83,7 +101,10 @@ const parseTgScheme = (url: URL): TelegramLink | null => {
     const post = q.get('post')
     const channel = telegramLink('username', domain, domain.toLowerCase())
     if (post && /^\d+$/.test(post)) {
-      return { ...telegramLink('post', `${domain}/${post}`, `${domain.toLowerCase()}/${post}`), channel }
+      return {
+        ...telegramLink('post', `${domain}/${post}`, `${domain.toLowerCase()}/${post}`),
+        channel,
+      }
     }
     return channel
   }
@@ -101,7 +122,7 @@ export const parseTelegramUrl = (url: URL): TelegramLink | null => {
   if (!TELEGRAM_HOSTS.has(host)) {
     const sub = host.match(/^([a-z0-9_]+)\.(?:t\.me|telegram\.me)$/)
     if (!sub) return null
-    segments = [sub[1]!, ...segments]
+    segments = [sub[1], ...segments]
   }
 
   const [first, second, third] = segments
@@ -124,7 +145,11 @@ export const parseTelegramUrl = (url: URL): TelegramLink | null => {
     if (second && /^\d+$/.test(second)) {
       const tail = third && /^\d+$/.test(third) ? `/${third}` : ''
       return {
-        ...telegramLink('post', `${first}/${second}${tail}`, `${first.toLowerCase()}/${second}${tail}`),
+        ...telegramLink(
+          'post',
+          `${first}/${second}${tail}`,
+          `${first.toLowerCase()}/${second}${tail}`
+        ),
         channel,
       }
     }
@@ -132,7 +157,11 @@ export const parseTelegramUrl = (url: URL): TelegramLink | null => {
   }
 
   const path = segments.join('/')
-  return { kind: 'other', key: `t.me/${path}${url.search}`, display: tgDisplay(`${path}${url.search}`) }
+  return {
+    kind: 'other',
+    key: `t.me/${path}${url.search}`,
+    display: tgDisplay(`${path}${url.search}`),
+  }
 }
 
 /** Turn a raw URL string into a stable key + display form; null if it isn't a usable link. */
@@ -151,9 +180,10 @@ export const normalizeUrl = (
     return null
   }
 
-  const tg = url.protocol === 'tg:' || url.protocol === 'http:' || url.protocol === 'https:'
-    ? parseTelegramUrl(url)
-    : null
+  const tg =
+    url.protocol === 'tg:' || url.protocol === 'http:' || url.protocol === 'https:'
+      ? parseTelegramUrl(url)
+      : null
 
   if (onlyJoinLinks) {
     if (!tg) return null

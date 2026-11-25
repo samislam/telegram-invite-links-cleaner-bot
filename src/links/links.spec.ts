@@ -33,13 +33,19 @@ describe('normalizeUrl — telegram links', () => {
   })
 
   test('telegram.me / telegram.dog / www / http are canonicalised', () => {
-    for (const raw of ['http://telegram.me/SomeChan', 'telegram.dog/somechan', 'www.t.me/somechan/']) {
+    for (const raw of [
+      'http://telegram.me/SomeChan',
+      'telegram.dog/somechan',
+      'www.t.me/somechan/',
+    ]) {
       expect(normalizeUrl(raw, join)?.key).toBe('t.me/somechan')
     }
   })
 
   test('usernames are case-insensitive, invite hashes are not', () => {
-    expect(normalizeUrl('t.me/MyChannel', join)?.key).toBe(normalizeUrl('t.me/mychannel', join)?.key)
+    expect(normalizeUrl('t.me/MyChannel', join)?.key).toBe(
+      normalizeUrl('t.me/mychannel', join)?.key
+    )
     expect(normalizeUrl('t.me/+AbCdEfGh12', join)?.key).not.toBe(
       normalizeUrl('t.me/+abcdefgh12', join)?.key
     )
@@ -69,9 +75,11 @@ describe('normalizeUrl — telegram links', () => {
 
 describe('normalizeUrl — any links', () => {
   test('protocol, www and trailing slash do not create duplicates', () => {
-    const keys = ['https://www.example.com/page/', 'example.com/page', 'http://example.com/page'].map(
-      (r) => normalizeUrl(r, any)?.key
-    )
+    const keys = [
+      'https://www.example.com/page/',
+      'example.com/page',
+      'http://example.com/page',
+    ].map((r) => normalizeUrl(r, any)?.key)
     expect(new Set(keys).size).toBe(1)
   })
 
@@ -81,7 +89,9 @@ describe('normalizeUrl — any links', () => {
   })
 
   test('query string is part of the key', () => {
-    expect(normalizeUrl('example.com/?a=1', any)?.key).not.toBe(normalizeUrl('example.com/?a=2', any)?.key)
+    expect(normalizeUrl('example.com/?a=1', any)?.key).not.toBe(
+      normalizeUrl('example.com/?a=2', any)?.key
+    )
   })
 
   test('non-http schemes are ignored', () => {
@@ -92,14 +102,19 @@ describe('normalizeUrl — any links', () => {
 
 describe('extractLinks', () => {
   test('uses url entities from text', () => {
-    const m = msg('see https://t.me/+AbC-dEf12345 and example.com.', ['https://t.me/+AbC-dEf12345', 'example.com'])
+    const m = msg('see https://t.me/+AbC-dEf12345 and example.com.', [
+      'https://t.me/+AbC-dEf12345',
+      'example.com',
+    ])
     expect(extractLinks(m, any).map((l) => l.key)).toEqual(['t.me/+AbC-dEf12345', 'example.com'])
   })
 
   test('picks up hidden text_link entities', () => {
-    const m = msg('join here', [], [
-      { type: 'text_link', offset: 0, length: 9, url: 'https://t.me/+Hidden12345' },
-    ])
+    const m = msg(
+      'join here',
+      [],
+      [{ type: 'text_link', offset: 0, length: 9, url: 'https://t.me/+Hidden12345' }]
+    )
     expect(extractLinks(m, join).map((l) => l.key)).toEqual(['t.me/+Hidden12345'])
   })
 
@@ -130,8 +145,14 @@ describe('extractLinks', () => {
 
 describe('toChatLink / extractChatLinks', () => {
   test('private invites and folders are chat links', () => {
-    expect(toChatLink('https://t.me/+AbC-dEf12345')).toMatchObject({ kind: 'invite', key: 't.me/+AbC-dEf12345' })
-    expect(toChatLink('t.me/joinchat/AbC-dEf12345')).toMatchObject({ kind: 'invite', key: 't.me/+AbC-dEf12345' })
+    expect(toChatLink('https://t.me/+AbC-dEf12345')).toMatchObject({
+      kind: 'invite',
+      key: 't.me/+AbC-dEf12345',
+    })
+    expect(toChatLink('t.me/joinchat/AbC-dEf12345')).toMatchObject({
+      kind: 'invite',
+      key: 't.me/+AbC-dEf12345',
+    })
     expect(toChatLink('t.me/addlist/xYz')).toMatchObject({ kind: 'addlist' })
   })
 
@@ -143,11 +164,19 @@ describe('toChatLink / extractChatLinks', () => {
       username: 'SomeChan',
     })
     // a post link counts as its channel
-    expect(toChatLink('https://t.me/SomeChan/55')).toMatchObject({ kind: 'public', key: 't.me/somechan' })
+    expect(toChatLink('https://t.me/SomeChan/55')).toMatchObject({
+      kind: 'public',
+      key: 't.me/somechan',
+    })
   })
 
   test('google, other sites, private posts and feature links are ignored', () => {
-    for (const raw of ['https://google.com', 'example.com/t.me/x', 'https://t.me/c/123/4', 'https://t.me/share/url?url=a']) {
+    for (const raw of [
+      'https://google.com',
+      'example.com/t.me/x',
+      'https://t.me/c/123/4',
+      'https://t.me/share/url?url=a',
+    ]) {
       expect(toChatLink(raw)).toBeNull()
     }
   })

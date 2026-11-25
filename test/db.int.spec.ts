@@ -93,7 +93,9 @@ describe('cleaner outbox', () => {
       'https://n2.com',
       '✅ Successfully processed 4 links\n2 duplicates\n2 new',
     ])
-    expect(await prisma.processedLink.count({ where: { chatId: BigInt(chat), messageId: null } })).toBe(0)
+    expect(
+      await prisma.processedLink.count({ where: { chatId: BigInt(chat), messageId: null } })
+    ).toBe(0)
   })
 
   test('batch without links sends nothing', async () => {
@@ -106,7 +108,8 @@ describe('cleaner outbox', () => {
     const { tg } = fakeTelegram()
     let n = 0
     ;(tg as any).sendMessage = async (_c: number, text: string) => {
-      if (text === 'https://fail.com') throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
+      if (text === 'https://fail.com')
+        throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
       return { message_id: ++n }
     }
     await processBatch(tg, 79, [item(1, ['ok.com', 'fail.com'])])
@@ -133,7 +136,10 @@ describe('collector + /list', () => {
 
   test('public t.me/name starts pending and is hidden from /list until verified', async () => {
     await recordLink(toChatLink('https://t.me/SomeChan')!, user(1))
-    await recordLink(toChatLink('https://t.me/+Invite12345')!, user(3, { first_name: 'Sara', username: 'sara' }))
+    await recordLink(
+      toChatLink('https://t.me/+Invite12345')!,
+      user(3, { first_name: 'Sara', username: 'sara' })
+    )
     const page = await loadPage(0)
     expect(page.text).toContain('1 total')
     expect(page.text).toContain('t.me/+Invite12345')

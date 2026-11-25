@@ -22,7 +22,10 @@ async function main() {
   console.log(`${chalk.blueBright.bold('[info]')} opening the database...`)
   const [err] = await to(prisma.$queryRaw`SELECT 1`)
   if (err) {
-    console.log(`${chalk.red.bold('[Error]')} Failed to open the database (did you run "bun run db:deploy"?)`, err.message)
+    console.log(
+      `${chalk.red.bold('[Error]')} Failed to open the database (did you run "bun run db:deploy"?)`,
+      err.message
+    )
     process.exit(1)
   }
   console.log(`${chalk.greenBright.bold('[Success]')} database ready`)
@@ -33,9 +36,15 @@ async function main() {
   await limiter.start()
   processTerminateListener()
 
-
   bot.catch((error, ctx) => console.error(`[bot] error on update ${ctx.update.update_id}:`, error))
-  registerBotListeners([startListener, idListener, whoamiListener, helpListener, listCommand, batchActions])
+  registerBotListeners([
+    startListener,
+    idListener,
+    whoamiListener,
+    helpListener,
+    listCommand,
+    batchActions,
+  ])
   registerMessageListeners([decoupleListener, collectLinksListener])
 
   const [cmdErr] = await to(setCommands())
@@ -46,4 +55,7 @@ async function main() {
   startUsernameVerifier(bot.telegram)
   await bot.launch(headerLogs)
 }
-main()
+main().catch((err: unknown) => {
+  console.error('[fatal] startup failed:', err)
+  process.exit(1)
+})
