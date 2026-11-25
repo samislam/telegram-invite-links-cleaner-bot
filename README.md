@@ -50,7 +50,6 @@ to see ordinary messages.
 ### Commands
 
 - `/id` — replies with the chat id (use it for `OWNER_USER_ID` / `CLEAN_GROUP_IDS`).
-- `/whoami` — chat id, user id, username.
 - `/list` — **owner only** (see below).
 
 ### Collected links (owner only)

@@ -4,7 +4,6 @@ import { bot } from './lib/bot'
 import { prisma } from './db/prisma'
 import { headerLogs } from './service/header-logs'
 import { setCommands } from './functions/set-commands'
-import { whoamiListener } from './listeners/whoami.listener'
 import { helpListener } from './listeners/help.listener'
 import { startListener } from './listeners/start.listener'
 import { batchActions, decoupleListener, resumeOutbox } from './listeners/decouple.listener'
@@ -37,14 +36,7 @@ async function main() {
   processTerminateListener()
 
   bot.catch((error, ctx) => console.error(`[bot] error on update ${ctx.update.update_id}:`, error))
-  registerBotListeners([
-    startListener,
-    idListener,
-    whoamiListener,
-    helpListener,
-    listCommand,
-    batchActions,
-  ])
+  registerBotListeners([startListener, idListener, helpListener, listCommand, batchActions])
   registerMessageListeners([decoupleListener, collectLinksListener])
 
   const [cmdErr] = await to(setCommands())
