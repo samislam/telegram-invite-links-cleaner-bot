@@ -16,7 +16,8 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "bun run typecheck && bun run lint && bun run format:check && bun test"
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun test",
+    "deploy": "bun install --frozen-lockfile && bun run db:deploy && pm2 startOrReload ecosystem.config.cjs --update-env"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

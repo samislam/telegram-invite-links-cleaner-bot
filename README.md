@@ -70,6 +70,23 @@ Set `OWNER_USER_ID` to your user id (send `/id` to the bot in private) and press
   Only one is ever on screen: more links while it's showing send nothing. It deletes itself
   after 60 s (or on Dismiss); the next new link after that sends a fresh one.
 
+## Deployment (pm2)
+
+On the server (with [Bun](https://bun.sh/) and `pm2` installed):
+
+```bash
+git clone <repo> && cd link_cleaner_bot
+cp .env.example .env.local   # fill in the token etc. (pm2 runs with NODE_ENV=production,
+                             # so Bun loads .env.production / .env.local — not .env.development)
+bun run deploy               # install (frozen lockfile) → migrate → start/reload under pm2
+pm2 save && pm2 startup      # once: keep it running across reboots
+```
+
+Update later with `git pull && bun run deploy`. Logs: `pm2 logs link-cleaner-bot`.
+
+Run **one** instance only (the pm2 file enforces it): two processes on the same token conflict
+and double every message. Back up `data/bot.db` — it holds the link bases, outbox and flood state.
+
 ## Telegram limits (anti-ban)
 
 Every Bot API call goes through one rate limiter (`src/telegram/rate-limiter.ts`):
