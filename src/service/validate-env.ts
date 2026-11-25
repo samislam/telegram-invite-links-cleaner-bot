@@ -7,9 +7,15 @@ export const env = cleanEnv(process.env, {
   TELEGRAM_BOT_USERNAME: str(),
   DATABASE_URL: str(),
   ONLY_JOIN_LINKS: bool({ default: false }),
+  /** Your user id (send /id to the bot). Enables /list + new-link notifications. 0 = off. */
   OWNER_USER_ID: num({ default: 0 }),
-  SPY_ENABLED: bool({ default: false }),
-  SPY_GROUP_ID: num({ default: 0 }),
+  /** Timezone for dates in /list, e.g. Asia/Damascus. */
+  OWNER_TIMEZONE: str({ default: 'UTC' }),
+  /** The "You got a new link" notification deletes itself after this many seconds. */
+  NOTIFY_TTL_SECONDS: num({ default: 60 }),
+  /** Public t.me/name links are verified with one getChat each — slowly and with a daily cap. */
+  USERNAME_CHECK_INTERVAL_MS: num({ default: 10_000 }),
+  USERNAME_CHECKS_PER_DAY: num({ default: 300 }),
   /** Comma-separated group ids the bot may clean. Private chats are always cleaned. */
   CLEAN_GROUP_IDS: str({ default: '' }),
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { MessageEntity } from 'telegraf/types'
-import { extractLinks, normalizeUrl } from './links'
+import { extractChatLinks, extractLinks, normalizeUrl, toChatLink } from './links'
 
 const any = { onlyJoinLinks: false }
 const join = { onlyJoinLinks: true }
@@ -125,5 +125,36 @@ describe('extractLinks', () => {
 
   test('no entities → no links', () => {
     expect(extractLinks({ text: 'hello' }, any)).toEqual([])
+  })
+})
+
+describe('toChatLink / extractChatLinks', () => {
+  test('private invites and folders are chat links', () => {
+    expect(toChatLink('https://t.me/+AbC-dEf12345')).toMatchObject({ kind: 'invite', key: 't.me/+AbC-dEf12345' })
+    expect(toChatLink('t.me/joinchat/AbC-dEf12345')).toMatchObject({ kind: 'invite', key: 't.me/+AbC-dEf12345' })
+    expect(toChatLink('t.me/addlist/xYz')).toMatchObject({ kind: 'addlist' })
+  })
+
+  test('t.me/name is a public candidate (needs verification), keeps original-case username', () => {
+    expect(toChatLink('https://t.me/SomeChan')).toEqual({
+      key: 't.me/somechan',
+      display: 'https://t.me/SomeChan',
+      kind: 'public',
+      username: 'SomeChan',
+    })
+    // a post link counts as its channel
+    expect(toChatLink('https://t.me/SomeChan/55')).toMatchObject({ kind: 'public', key: 't.me/somechan' })
+  })
+
+  test('google, other sites, private posts and feature links are ignored', () => {
+    for (const raw of ['https://google.com', 'example.com/t.me/x', 'https://t.me/c/123/4', 'https://t.me/share/url?url=a']) {
+      expect(toChatLink(raw)).toBeNull()
+    }
+  })
+
+  test('extracts only chat links from a mixed message', () => {
+    const text = 'https://google.com t.me/+AbC-dEf12345 t.me/SomeChan'
+    const m = msg(text, ['https://google.com', 't.me/+AbC-dEf12345', 't.me/SomeChan'])
+    expect(extractChatLinks(m).map((l) => l.kind)).toEqual(['invite', 'public'])
   })
 })

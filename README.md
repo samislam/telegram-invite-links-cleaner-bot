@@ -44,10 +44,31 @@ Private chats are always cleaned. A group is cleaned **only** if its id is in `C
 "delete messages" rights, and needs privacy mode off (@BotFather → Bot Settings → Group Privacy)
 to see ordinary messages.
 
-### Links hub
+### Commands
 
-With `SPY_ENABLED=true`, every Telegram join link sent to the bot by anyone except
-`OWNER_USER_ID` is posted once to `SPY_GROUP_ID`. Use `/whoami` in a group to get its id.
+- `/id` — replies with the chat id (use it for `OWNER_USER_ID` / `CLEAN_GROUP_IDS`).
+- `/whoami` — chat id, user id, username.
+- `/list` — **owner only** (see below).
+
+### Collected links (owner only)
+
+Set `OWNER_USER_ID` to your user id (send `/id` to the bot in private) and press `/start` once.
+
+- Every Telegram **group/channel** link that other users send to the bot is collected once,
+  globally, with who sent it first (name, @username, id), when, and how many people sent it.
+  Other links (Google, person usernames, …) are ignored.
+  - `t.me/+…`, `t.me/joinchat/…`, `t.me/addlist/…` are always groups/channels/folders.
+  - Public `t.me/name` links look the same as person/bot usernames, so each username is
+    verified once with `getChat` in the background (one every 10 s, max 300/day) and only shown
+    when Telegram confirms it's a channel or group (its title is shown too).
+- `/list` shows them newest first, 10 per page, with Prev/Next/Refresh/Close buttons. Only your
+  chat has `/list` in its command menu; anyone else using it gets no reply.
+- When a new link arrives you get **"🔔 You got a new link"** with *Open list* / *Dismiss*.
+  Only one is ever on screen: more links while it's showing send nothing. It deletes itself
+  after 60 s (or on Dismiss); the next new link after that sends a fresh one.
+
+Links collected by the old `SPY_GROUP_ID` feature are moved into `/list` automatically on first
+start (without sender info); the old collection is kept as `processedspylinks_migrated`.
 
 ## Telegram limits (anti-ban)
 

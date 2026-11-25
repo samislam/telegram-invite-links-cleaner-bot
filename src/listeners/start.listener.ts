@@ -1,5 +1,6 @@
 import { bot } from '../lib/bot'
 import { env } from '../service/validate-env'
+import { fireAndForget } from '../utils/fire-and-forget'
 
 export const startListener = () => {
   return bot.start((ctx) => {
@@ -22,6 +23,6 @@ export const startListener = () => {
       '_Big batches are processed gradually to respect Telegram limits._',
     ].join('\n')
 
-    return ctx.reply(message, { parse_mode: 'Markdown' })
+    fireAndForget(ctx.reply(message, { parse_mode: 'Markdown' }), 'start')
   })
 }

@@ -8,10 +8,12 @@ import { whoamiListener } from './listeners/whoami.listener'
 import { helpListener } from './listeners/help.listener'
 import { startListener } from './listeners/start.listener'
 import { decoupleListener, releaseStaleClaims } from './listeners/decouple.listener'
-import {
-  resumePendingSpyLinks,
-  spyInviteLinksListener,
-} from './listeners/spy-invite-links.listener'
+import { idListener } from './listeners/id.listener'
+import { collectLinksListener } from './collector/collect-links.listener'
+import { startUsernameVerifier } from './collector/username-verifier'
+import { migrateSpyLinks } from './collector/migrate-spy-links'
+import { listCommand } from './owner/list.command'
+import { restoreNotification } from './owner/new-link-notification'
 import { registerBotListeners } from './utils/register-bot-listeners'
 import { registerMessageListeners } from './utils/register-message-listeners'
 import { processTerminateListener } from './service/process-terminate-listeners'
@@ -33,15 +35,17 @@ async function main() {
   processTerminateListener()
 
   await releaseStaleClaims()
+  await migrateSpyLinks()
 
   bot.catch((error, ctx) => console.error(`[bot] error on update ${ctx.update.update_id}:`, error))
-  registerBotListeners([startListener, whoamiListener, helpListener])
-  registerMessageListeners([decoupleListener, spyInviteLinksListener])
+  registerBotListeners([startListener, idListener, whoamiListener, helpListener, listCommand])
+  registerMessageListeners([decoupleListener, collectLinksListener])
 
   const [cmdErr] = await to(setCommands())
   if (cmdErr) console.error('[bot] could not set commands:', cmdErr.message)
 
-  void resumePendingSpyLinks(bot.telegram)
+  await restoreNotification(bot.telegram)
+  startUsernameVerifier(bot.telegram)
   await bot.launch(headerLogs)
 }
 main()

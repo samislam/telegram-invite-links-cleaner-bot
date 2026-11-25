@@ -197,3 +197,65 @@ export const extractLinks = (
   }
   return links
 }
+
+// ---------------------------------------------------------------------------------------------
+// Chat links (groups/channels) — what the owner's /list collects
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * - `invite`  t.me/+HASH, t.me/joinchat/HASH — always a group or channel
+ * - `addlist` t.me/addlist/SLUG — a shared folder of groups/channels
+ * - `public`  t.me/name — could be a channel/group OR a person/bot; must be verified
+ */
+export type ChatLinkKind = 'invite' | 'addlist' | 'public'
+
+export interface ChatLink extends ExtractedLink {
+  kind: ChatLinkKind
+  /** For `public`: the username as written (original case). */
+  username?: string
+}
+
+/** Classify one raw URL as a group/channel link candidate; null for anything else. */
+export const toChatLink = (raw: string): ChatLink | null => {
+  const trimmed = raw.trim().replace(TRAILING_JUNK_RE, '')
+  if (!trimmed) return null
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  let url: URL
+  try {
+    url = new URL(withScheme)
+  } catch {
+    return null
+  }
+  if (!['tg:', 'http:', 'https:'].includes(url.protocol)) return null
+
+  const tg = parseTelegramUrl(url)
+  if (!tg) return null
+  if (tg.kind === 'invite' || tg.kind === 'addlist') {
+    return { key: tg.key, display: tg.display, kind: tg.kind }
+  }
+  const channel = tg.kind === 'username' ? tg : tg.kind === 'post' ? tg.channel : undefined
+  if (!channel) return null
+  return {
+    key: channel.key,
+    display: channel.display,
+    kind: 'public',
+    username: channel.display.slice('https://t.me/'.length),
+  }
+}
+
+/** All distinct group/channel link candidates in a message, in order of appearance. */
+export const extractChatLinks = (message: Parameters<typeof extractLinks>[0]): ChatLink[] => {
+  const raw = [
+    ...extractUrlsFromEntities(message.text, message.entities),
+    ...extractUrlsFromEntities(message.caption, message.caption_entities),
+  ]
+  const seen = new Set<string>()
+  const links: ChatLink[] = []
+  for (const r of raw) {
+    const link = toChatLink(r)
+    if (!link || seen.has(link.key)) continue
+    seen.add(link.key)
+    links.push(link)
+  }
+  return links
+}

@@ -1,10 +1,12 @@
 import mongoose from 'mongoose'
 import { bot } from '../lib/bot'
 import { limiter } from '../telegram/install-rate-limiter'
+import { stopUsernameVerifier } from '../collector/username-verifier'
 
 export const processTerminateListener = () => {
   const shutdown = (signal: string) => async () => {
     bot.stop(signal)
+    stopUsernameVerifier()
     const dropped = limiter.stop()
     if (dropped) console.warn(`[shutdown] ${dropped} queued Telegram call(s) dropped`)
     await mongoose.disconnect().catch(() => {})

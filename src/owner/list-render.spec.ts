@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'bun:test'
+import { LIST_CB, clampPage, renderListPage, type ListItem } from './list-render'
+
+const item = (over: Partial<ListItem> = {}): ListItem => ({
+  display: 'https://t.me/+AbC-dEf12345',
+  kind: 'invite',
+  firstSender: { id: 42, firstName: 'Ahmad', lastName: 'Ali', username: 'ahmad' },
+  senderIds: [42],
+  firstSeenAt: new Date('2026-11-26T14:32:00Z'),
+  ...over,
+})
+
+const buttons = (r: ReturnType<typeof renderListPage>) =>
+  r.reply_markup.inline_keyboard.flat().map((b) => ('callback_data' in b ? b.callback_data : ''))
+
+describe('renderListPage', () => {
+  test('shows link, sender name, username, id and date', () => {
+    const { text } = renderListPage({ items: [item()], page: 0, total: 1, timeZone: 'UTC' })
+    expect(text).toContain('https://t.me/+AbC-dEf12345')
+    expect(text).toContain('<a href="tg://user?id=42">Ahmad Ali</a>')
+    expect(text).toContain('@ahmad')
+    expect(text).toContain('<code>42</code>')
+    expect(text).toContain('26 Nov 2026, 14:32')
+    expect(text).toContain('page 1/1 · 1 total')
+  })
+
+  test('escapes HTML in user-controlled names and titles', () => {
+    const { text } = renderListPage({
+      items: [item({ chatTitle: '<b>x</b>', firstSender: { id: 1, firstName: 'A & <i>' } })],
+      page: 0,
+      total: 1,
+      timeZone: 'UTC',
+    })
+    expect(text).toContain('&lt;b&gt;x&lt;/b&gt;')
+    expect(text).toContain('A &amp; &lt;i&gt;')
+  })
+
+  test('respects the timezone', () => {
+    const { text } = renderListPage({ items: [item()], page: 0, total: 1, timeZone: 'Asia/Damascus' })
+    expect(text).toContain('17:32')
+  })
+
+  test('shows sender count only when more than one person sent it', () => {
+    const one = renderListPage({ items: [item()], page: 0, total: 1, timeZone: 'UTC' }).text
+    const many = renderListPage({ items: [item({ senderIds: [1, 2, 3] })], page: 0, total: 1, timeZone: 'UTC' }).text
+    expect(one).not.toContain('sent by')
+    expect(many).toContain('sent by 3 people')
+  })
+
+  test('unknown sender (migrated links)', () => {
+    const { text } = renderListPage({ items: [item({ firstSender: null })], page: 0, total: 1, timeZone: 'UTC' })
+    expect(text).toContain('unknown sender')
+  })
+
+  test('pagination buttons', () => {
+    const first = renderListPage({ items: [item()], page: 0, total: 25, timeZone: 'UTC' })
+    expect(buttons(first)).toEqual([LIST_CB.noop, LIST_CB.page(1), LIST_CB.page(0), LIST_CB.close])
+    const middle = renderListPage({ items: [item()], page: 1, total: 25, timeZone: 'UTC' })
+    expect(buttons(middle)).toEqual([LIST_CB.page(0), LIST_CB.noop, LIST_CB.page(2), LIST_CB.page(1), LIST_CB.close])
+    const last = renderListPage({ items: [item()], page: 2, total: 25, timeZone: 'UTC' })
+    expect(buttons(last)).toEqual([LIST_CB.page(1), LIST_CB.noop, LIST_CB.page(2), LIST_CB.close])
+  })
+
+  test('numbering continues across pages; empty state', () => {
+    expect(renderListPage({ items: [item()], page: 1, total: 11, timeZone: 'UTC' }).text).toContain('<b>11.</b>')
+    expect(renderListPage({ items: [], page: 0, total: 0, timeZone: 'UTC' }).text).toContain('No links collected yet')
+  })
+
+  test('message stays under Telegram 4096-char limit with 10 long entries', () => {
+    const long = item({
+      display: 'https://t.me/+' + 'A'.repeat(40),
+      chatTitle: 'T'.repeat(128),
+      firstSender: { id: 1234567890, firstName: 'F'.repeat(64), lastName: 'L'.repeat(64), username: 'u'.repeat(32) },
+      senderIds: [1, 2],
+    })
+    const { text } = renderListPage({ items: Array(10).fill(long), page: 0, total: 10, timeZone: 'UTC' })
+    expect(text.replace(/<[^>]+>/g, '').length).toBeLessThan(4096)
+  })
+
+  test('clampPage', () => {
+    expect(clampPage(99, 25)).toBe(2)
+    expect(clampPage(-1, 25)).toBe(0)
+    expect(clampPage(0, 0)).toBe(0)
+  })
+})

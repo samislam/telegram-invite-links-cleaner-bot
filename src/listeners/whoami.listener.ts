@@ -1,18 +1,18 @@
 import { bot } from '../lib/bot'
+import { fireAndForget } from '../utils/fire-and-forget'
 
 export const whoamiListener = () => {
-  return bot.command('whoami', async (ctx) => {
-    const chatId = ctx.chat.id
-    const messageId = ctx.message.message_id
-    const username = ctx.from.username || null
-    const userId = ctx.from.id || null
-    await ctx.reply(
-      [
-        `chatId: ${chatId}`,
-        `messageId: ${messageId}`,
-        `username: ${username}`,
-        `userId: ${userId}`,
-      ].join('\n')
+  return bot.command('whoami', (ctx) => {
+    fireAndForget(
+      ctx.reply(
+        [
+          `chatId: ${ctx.chat.id}`,
+          `messageId: ${ctx.message.message_id}`,
+          `username: ${ctx.from.username ?? null}`,
+          `userId: ${ctx.from.id}`,
+        ].join('\n')
+      ),
+      'whoami'
     )
   })
 }
