@@ -14,6 +14,10 @@
  *    (the extra slowness halves every 15 min), also persisted — so the bot never snaps back to
  *    the pace that caused the 429.
  * 4. Calls marked `retryOn429: false` (e.g. username lookups) are never retried after a 429.
+ *    Calls marked `isolatedFlood: true` (username lookups — a separate Telegram limit) pause only
+ *    themselves on a 429: no global pause, no global slow-down. Their caller backs off on its own
+ *    (the verifier pauses lookups for a long, persisted while). A 429 on anything else still
+ *    stops EVERYTHING.
  * 5. On 403 / "chat not found" the chat is BLOCKED (persisted, 24 h): every later call to it is
  *    rejected locally without contacting Telegram, until the user writes to the bot again.
  * 6. Bounded queues (per chat and in total), and calls that would be stale by the time they run
@@ -61,6 +65,11 @@ export interface RateLimiterOptions {
 export interface ScheduleOptions {
   /** false → a 429 fails the call immediately (after pausing everything) instead of retrying. */
   retryOn429?: boolean
+  /**
+   * true → a 429 on this call is its OWN limit (e.g. username lookups): it fails at once, and
+   * nothing else is paused or slowed. Use only with a caller that backs off by itself.
+   */
+  isolatedFlood?: boolean
   /** Drop the call (without sending) if it hasn't started within this many ms. */
   staleAfterMs?: number
 }
@@ -101,6 +110,7 @@ interface Job {
   reject: (err: unknown) => void
   attempts: number
   retryOn429: boolean
+  isolatedFlood: boolean
   expiresAt: number
 }
 
@@ -285,6 +295,7 @@ export class TelegramRateLimiter {
         reject,
         attempts: 0,
         retryOn429: options.retryOn429 ?? true,
+        isolatedFlood: options.isolatedFlood ?? false,
         expiresAt: options.staleAfterMs ? Date.now() + options.staleAfterMs : Infinity,
       })
       this.total++
@@ -411,6 +422,14 @@ export class TelegramRateLimiter {
   }
 
   private async handleError(lane: Lane, job: Job, err: unknown) {
+    if (isFloodError(err) && job.isolatedFlood) {
+      // its own Telegram limit (username lookups): fail it, keep everything else running
+      this.log(
+        'warn',
+        `429 on ${job.method} (${lane.key}): retry_after=${err.parameters?.retry_after ?? '?'}s → only ${job.method} backs off, everything else keeps running`
+      )
+      return job.reject(err)
+    }
     if (isFloodError(err)) {
       const now = Date.now()
       const retryAfter = err.parameters?.retry_after ?? DEFAULT_RETRY_AFTER_SECONDS

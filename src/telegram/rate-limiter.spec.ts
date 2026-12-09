@@ -150,6 +150,31 @@ describe('TelegramRateLimiter — 429 flood waits', () => {
     limiter.stop()
   })
 
+  test('isolatedFlood: a 429 on a lookup pauses nothing else (and is not retried)', async () => {
+    const { store, get } = memoryStore()
+    const limiter = make({ store })
+    await limiter.start()
+    let lookups = 0
+    const lookup = limiter.schedule(
+      'getChat',
+      '@x',
+      async () => {
+        lookups++
+        throw flood(500)
+      },
+      { retryOn429: false, isolatedFlood: true }
+    )
+    expect((await Promise.allSettled([lookup]))[0].status).toBe('rejected')
+    expect(lookups).toBe(1)
+    expect(limiter.floodRemainingMs).toBe(0)
+    expect(get()?.floodUntil ?? 0).toBe(0)
+    // a message to someone goes out right away
+    const started = Date.now()
+    await limiter.schedule('sendMessage', 42, async () => 'ok')
+    expect(Date.now() - started).toBeLessThan(200)
+    limiter.stop()
+  })
+
   test('gives up after maxRetries floods', async () => {
     const limiter = make({ maxRetries: 1 })
     await limiter.start()

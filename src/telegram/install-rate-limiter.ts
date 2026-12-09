@@ -16,13 +16,14 @@ const EXEMPT_METHODS = new Set(['getUpdates'])
 
 /**
  * Per-method rules:
- * - getChat (username lookups) is among Telegram's most tightly limited operations: never retry
- *   it after a 429 — the verifier backs off on its own, for much longer.
+ * - getChat (username lookups) is among Telegram's most tightly limited operations, with its OWN
+ *   limit: never retry it after a 429, and don't freeze the whole bot for it (sending links is a
+ *   different limit) — the verifier backs off on its own, for much longer.
  * - answerCallbackQuery is useless after ~10 s (the button spinner is gone): drop it instead of
  *   sending a pile of stale answers when a flood wait ends.
  */
 const METHOD_OPTIONS: Record<string, ScheduleOptions> = {
-  getChat: { retryOn429: false },
+  getChat: { retryOn429: false, isolatedFlood: true },
   answerCallbackQuery: { staleAfterMs: 10_000 },
 }
 
