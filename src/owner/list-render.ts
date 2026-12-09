@@ -7,6 +7,8 @@ export const LIST_PAGE_SIZE = 10
 export const LIST_CB = {
   page: (n: number) => `list:p:${n}`,
   pageRe: /^list:p:(\d+)$/,
+  process: (n: number) => `list:proc:${n}`,
+  processRe: /^list:proc:(\d+)$/,
   close: 'list:close',
   noop: 'list:noop',
 } as const
@@ -98,12 +100,15 @@ export const renderListPage = (args: {
   page: number
   total: number
   timeZone: string
+  /** Every link on this page is already in the owner's chat → ✅, no Process button. */
+  processed?: boolean
 }): { text: string; reply_markup: InlineKeyboardMarkup } => {
   const { items, total, timeZone } = args
   const pages = totalPages(total)
   const page = clampPage(args.page, total)
 
-  const header = `📥 <b>Collected links</b> · page ${page + 1}/${pages} · ${total} total`
+  const done = !!args.processed && items.length > 0
+  const header = `📥 <b>Collected links</b> · page ${page + 1}/${pages} · ${total} total${done ? ' · ✅ processed' : ''}`
   const body = items.length
     ? items.map((it, i) => renderItem(it, page * LIST_PAGE_SIZE + i + 1, timeZone)).join('\n\n')
     : '<i>No links collected yet.</i>'
@@ -118,6 +123,9 @@ export const renderListPage = (args: {
     reply_markup: {
       inline_keyboard: [
         nav,
+        ...(items.length && !done
+          ? [[{ text: '📤 Process this page', callback_data: LIST_CB.process(page) }]]
+          : []),
         [
           { text: '🔄 Refresh', callback_data: LIST_CB.page(page) },
           { text: '✖️ Close', callback_data: LIST_CB.close },

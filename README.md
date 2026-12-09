@@ -114,6 +114,11 @@ notification. It deletes itself after 60 s (or on Dismiss).
 Newest first, 10 per page; the buttons edit the same message. Only the owner sees `/list` in
 the command menu — anyone else typing it gets no reply.
 
+**📤 Process this page** works as if you copied the page and pasted it to the bot: its links go
+through the cleaner in your chat — only the new ones are sent, duplicates are skipped, and you get
+the usual result. Once every link on a page is in your chat, the page shows **✅ processed** and
+the button goes away (a page only gets ✅ again if new links land on it).
+
 ### Known expired links (owner reports them)
 
 A bot can't tell an invite is dead until someone says so, so the owner reports them:

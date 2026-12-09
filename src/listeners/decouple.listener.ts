@@ -39,7 +39,8 @@ import {
 } from '../utils/register-message-listeners'
 
 export interface BatchItem {
-  messageId: number
+  /** The user's message to delete; null when the links didn't come from a message (/list Process). */
+  messageId: number | null
   links: ExtractedLink[]
   username: string | null
   userId: number | null
@@ -165,7 +166,9 @@ export async function processBatch(telegram: Telegram, chatId: number, items: Ba
   }
 
   // safe now: every new link is persisted in the outbox
-  for (const item of items) requestDelete(telegram, chatId, item.messageId)
+  for (const item of items) {
+    if (item.messageId !== null) requestDelete(telegram, chatId, item.messageId)
+  }
   if (found === 0) return
 
   // known expired: distinct links of this batch the owner reported (new or already sent before)

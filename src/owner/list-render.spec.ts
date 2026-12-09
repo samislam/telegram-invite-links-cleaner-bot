@@ -68,9 +68,21 @@ describe('renderListPage', () => {
   })
 
   test('pagination buttons', () => {
-    const first = renderListPage({ items: [item()], page: 0, total: 25, timeZone: 'UTC' })
+    const first = renderListPage({
+      items: [item()],
+      page: 0,
+      total: 25,
+      timeZone: 'UTC',
+      processed: true,
+    })
     expect(buttons(first)).toEqual([LIST_CB.noop, LIST_CB.page(1), LIST_CB.page(0), LIST_CB.close])
-    const middle = renderListPage({ items: [item()], page: 1, total: 25, timeZone: 'UTC' })
+    const middle = renderListPage({
+      items: [item()],
+      page: 1,
+      total: 25,
+      timeZone: 'UTC',
+      processed: true,
+    })
     expect(buttons(middle)).toEqual([
       LIST_CB.page(0),
       LIST_CB.noop,
@@ -78,7 +90,13 @@ describe('renderListPage', () => {
       LIST_CB.page(1),
       LIST_CB.close,
     ])
-    const last = renderListPage({ items: [item()], page: 2, total: 25, timeZone: 'UTC' })
+    const last = renderListPage({
+      items: [item()],
+      page: 2,
+      total: 25,
+      timeZone: 'UTC',
+      processed: true,
+    })
     expect(buttons(last)).toEqual([LIST_CB.page(1), LIST_CB.noop, LIST_CB.page(2), LIST_CB.close])
   })
 
@@ -116,5 +134,26 @@ describe('renderListPage', () => {
     expect(clampPage(99, 25)).toBe(2)
     expect(clampPage(-1, 25)).toBe(0)
     expect(clampPage(0, 0)).toBe(0)
+  })
+
+  test('Process button until the page is processed, then ✅ and no button', () => {
+    const open = renderListPage({ items: [item()], page: 2, total: 30, timeZone: 'UTC' })
+    expect(buttons(open)).toContain(LIST_CB.process(2))
+    expect(open.text).not.toContain('✅')
+    const done = renderListPage({
+      items: [item()],
+      page: 2,
+      total: 30,
+      timeZone: 'UTC',
+      processed: true,
+    })
+    expect(buttons(done)).not.toContain(LIST_CB.process(2))
+    expect(done.text).toContain('✅ processed')
+  })
+
+  test('empty list: no Process button', () => {
+    const r = renderListPage({ items: [], page: 0, total: 0, timeZone: 'UTC', processed: true })
+    expect(buttons(r)).not.toContain(LIST_CB.process(0))
+    expect(r.text).not.toContain('✅')
   })
 })
