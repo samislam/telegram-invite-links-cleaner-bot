@@ -153,7 +153,17 @@ export const parseTelegramUrl = (url: URL): TelegramLink | null => {
         channel,
       }
     }
-    if (!second) return channel
+    if (!second) {
+      // a bot link with parameters (t.me/SomeBot?start=abc) is its own link: ?start=abc and ?start=xyz differ
+      if (url.search) {
+        return {
+          kind: 'username',
+          key: `t.me/${first.toLowerCase()}${url.search}`,
+          display: tgDisplay(`${first}${url.search}`),
+        }
+      }
+      return channel
+    }
   }
 
   const path = segments.join('/')
@@ -288,7 +298,7 @@ export const toChatLink = (raw: string): ChatLink | null => {
     key: channel.key,
     display: channel.display,
     kind: 'public',
-    username: channel.display.slice('https://t.me/'.length),
+    username: channel.display.slice('https://t.me/'.length).split('?')[0],
   }
 }
 

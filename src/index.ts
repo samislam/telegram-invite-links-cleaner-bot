@@ -15,7 +15,7 @@ import {
   resumeOutbox,
 } from './listeners/decouple.listener'
 import { collectLinksListener } from './collector/collect-links.listener'
-import { startUsernameVerifier } from './collector/username-verifier'
+import { listAllPublicLinks } from './collector/list-public-links'
 import { jumpReplyListener, listCommand } from './owner/list.command'
 import { restoreNotification } from './owner/new-link-notification'
 import { expiredActions, reportExpiredListener } from './expired/report.command'
@@ -91,7 +91,9 @@ async function main() {
   void importExpiredFile(bot.telegram).catch((err) =>
     console.error('[expired] import failed:', err)
   )
-  startUsernameVerifier(bot.telegram)
+  void listAllPublicLinks().catch((err) =>
+    console.error('[collect] listing public links failed:', err)
+  )
 
   const launched = bot.launch(headerLogs)
   setLaunchPromise(launched)

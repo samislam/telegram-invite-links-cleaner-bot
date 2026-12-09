@@ -1,7 +1,6 @@
 import { bot } from '../lib/bot'
 import { prisma } from '../db/prisma'
 import { limiter } from '../telegram/install-rate-limiter'
-import { stopUsernameVerifier } from '../collector/username-verifier'
 import { releaseInstanceLock } from './instance-lock'
 
 let launchPromise: Promise<void> | null = null
@@ -29,7 +28,6 @@ export const processTerminateListener = () => {
         new Promise((r) => setTimeout(r, STOP_WAIT_MS)),
       ])
     }
-    stopUsernameVerifier()
     const dropped = limiter.stop()
     if (dropped) console.warn(`[shutdown] ${dropped} queued Telegram call(s) dropped`)
     await releaseInstanceLock()

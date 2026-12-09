@@ -83,9 +83,9 @@ another user sends is saved once for the owner — who sent it first (name, @use
 and how many people sent it. Other links (Google, person usernames, …) are ignored.
 
 - `t.me/+…`, `t.me/joinchat/…`, `t.me/addlist/…` are always groups/channels/folders.
-- Public `t.me/name` links look exactly like person/bot usernames, so each username is verified
-  **once** in the background (one lookup every ≥ 10 s, max 300/day) and only shown once Telegram
-  confirms it's a channel or group (its title is shown too).
+- A bot link with parameters (`t.me/SomeBot?start=abc`) is its own link — `?start=abc` and `?start=xyz` are two.
+- Public `t.me/name` links are listed as they are — they aren't looked up (a username lookup is
+  Telegram's most limited call), so one may be a person or a bot rather than a group.
 
 When a new one arrives, the owner gets:
 
@@ -257,6 +257,5 @@ bun run db:migrate    # after editing prisma/schema.prisma: create + apply a mig
 ```
 
 Layout: `src/telegram/` rate limiter and batched deletes · `src/listeners/` commands and the
-cleaner · `src/cleaner/` batching and texts · `src/collector/` collected links and username
-verification · `src/owner/` `/list` and notifications · `src/links/` link parsing ·
+cleaner · `src/cleaner/` batching and texts · `src/collector/` collected links · `src/owner/` `/list` and notifications · `src/links/` link parsing ·
 `src/db/` Prisma client and state · `prisma/` schema and migrations.

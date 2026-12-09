@@ -186,4 +186,16 @@ describe('toChatLink / extractChatLinks', () => {
     const m = msg(text, ['https://google.com', 't.me/+AbC-dEf12345', 't.me/SomeChan'])
     expect(extractChatLinks(m).map((l) => l.kind)).toEqual(['invite', 'public'])
   })
+
+  test('bot links with parameters are separate links', () => {
+    const opts = { onlyJoinLinks: false }
+    const a = normalizeUrl('https://t.me/SomeBot?start=abc', opts)?.key
+    const b = normalizeUrl('https://t.me/SomeBot?start=xyz', opts)?.key
+    const plain = normalizeUrl('https://t.me/SomeBot', opts)?.key
+    expect(a).toBe('t.me/somebot?start=abc')
+    expect(new Set([a, b, plain]).size).toBe(3)
+    expect(normalizeUrl('t.me/SomeBot?start=abc', { onlyJoinLinks: true })?.key).toBe(
+      't.me/somebot?start=abc'
+    )
+  })
 })

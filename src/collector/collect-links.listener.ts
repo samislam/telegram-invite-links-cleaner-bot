@@ -1,7 +1,8 @@
 /**
  * Collects group/channel links that OTHER users send to the bot into CollectedLink (one row per
  * link, globally). Pure DB work — the only Telegram call is the (deduplicated) owner
- * notification. Public t.me/name links are verified in the background before they count.
+ * notification. Public t.me/name links are listed as they are — no lookup (that's Telegram's most limited
+ * call), so one may be a person or a bot.
  */
 import type { User } from 'telegraf/types'
 import { prisma, isUniqueViolation } from '../db/prisma'
@@ -9,7 +10,6 @@ import { extractChatLinks, type ChatLink } from '../links/links'
 import { isOwner, ownerEnabled } from '../owner/is-owner'
 import { notifyOwnerNewLink } from '../owner/new-link-notification'
 import { getContent, type MessageListener } from '../utils/register-message-listeners'
-import { wakeUsernameVerifier } from './username-verifier'
 
 /** Returns true when this call created the row (a link never seen before). */
 export const recordLink = async (link: ChatLink, from: User): Promise<boolean> => {
@@ -21,7 +21,7 @@ export const recordLink = async (link: ChatLink, from: User): Promise<boolean> =
         display: link.display,
         kind: link.kind,
         username: link.username,
-        status: link.kind === 'public' ? 'pending' : 'verified',
+        status: 'verified', // listed at once (public names aren't looked up)
         firstSenderId: userId,
         firstSenderFirstName: from.first_name,
         firstSenderLastName: from.last_name,
@@ -56,16 +56,12 @@ export const collectLinksListener: MessageListener = async (ctx) => {
 
   const links = extractChatLinks(getContent(ctx.message))
   let newVerified = false
-  let newPending = false
   for (const link of links) {
     try {
-      if (!(await recordLink(link, from))) continue
-      if (link.kind === 'public') newPending = true
-      else newVerified = true
+      if (await recordLink(link, from)) newVerified = true
     } catch (err) {
       console.error('[collect] DB error:', err)
     }
   }
   if (newVerified) notifyOwnerNewLink(ctx.telegram)
-  if (newPending) wakeUsernameVerifier()
 }

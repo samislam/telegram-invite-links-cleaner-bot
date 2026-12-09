@@ -13,9 +13,6 @@ export const env = cleanEnv(process.env, {
   OWNER_TIMEZONE: str({ default: 'UTC' }),
   /** The "You got a new link" notification deletes itself after this many seconds. */
   NOTIFY_TTL_SECONDS: num({ default: 60 }),
-  /** Public t.me/name links are verified with one getChat each — slowly and with a daily cap. */
-  USERNAME_CHECK_INTERVAL_MS: num({ default: 10_000 }),
-  USERNAME_CHECKS_PER_DAY: num({ default: 300 }),
   /** Messages arriving less than this apart are processed as one batch. */
   BATCH_IDLE_MS: num({ default: 2500 }),
   /** A batch closes at most this long after its first message. */

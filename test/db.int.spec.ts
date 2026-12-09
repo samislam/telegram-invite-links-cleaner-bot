@@ -170,17 +170,26 @@ describe('collector + /list', () => {
     expect(row.firstSenderUsername).toBe('one')
   })
 
-  test('public t.me/name starts pending and is hidden from /list until verified', async () => {
+  test('public t.me/name links are listed at once (no username lookups)', async () => {
     await recordLink(toChatLink('https://t.me/SomeChan')!, user(1))
     await recordLink(
       toChatLink('https://t.me/+Invite12345')!,
       user(3, { first_name: 'Sara', username: 'sara' })
     )
     const page = await loadPage(0)
-    expect(page.text).toContain('1 total')
+    expect(page.text).toContain('2 total')
     expect(page.text).toContain('t.me/+Invite12345')
-    expect(page.text).not.toContain('SomeChan')
+    expect(page.text).toContain('SomeChan')
     expect(page.text).toContain('@sara')
+  })
+
+  test('links left pending / rejected by the old lookups get listed on start', async () => {
+    const { listAllPublicLinks } = await import('../src/collector/list-public-links')
+    await recordLink(toChatLink('https://t.me/OldOne')!, user(1))
+    await prisma.collectedLink.updateMany({ data: { status: 'pending' } })
+    expect((await loadPage(0)).text).not.toContain('OldOne')
+    await listAllPublicLinks()
+    expect((await loadPage(0)).text).toContain('OldOne')
   })
 })
 
