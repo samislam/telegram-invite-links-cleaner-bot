@@ -12,6 +12,8 @@ const PUBLIC_COMMANDS: BotCommand[] = [
 /** Only the owner's chat gets /list in its command menu. */
 const OWNER_COMMANDS: BotCommand[] = [
   { command: 'list', description: 'Links people sent to the bot' },
+  { command: 'report_expired', description: 'Report expired links (send them after it)' },
+  { command: 'unreport_expired', description: 'Take links off the expired list' },
   ...PUBLIC_COMMANDS,
 ]
 

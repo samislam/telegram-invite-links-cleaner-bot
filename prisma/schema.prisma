@@ -74,3 +74,10 @@ model BotState {
   /// JSON-encoded value
   value String
 }
+
+/// Links the owner reported as expired / banned ("known expired"). Keyed like ProcessedLink.link.
+model ExpiredLink {
+  key        String   @id
+  display    String
+  reportedAt DateTime @default(now())
+}

@@ -23,4 +23,16 @@ describe('batch report texts', () => {
       '⚠️ Processed 11 links\n3 duplicates\n8 new\n2 failed to send'
     )
   })
+
+  test('result text with known expired links', () => {
+    expect(resultText({ found: 19, fresh: 3, expired: 4 })).toBe(
+      '✅ Successfully processed 19 links\n16 duplicates\n3 new\n4 known expired'
+    )
+  })
+
+  test('no "known expired" line when there are none', () => {
+    expect(resultText({ found: 2, fresh: 2, expired: 0 })).toBe(
+      '✅ Successfully processed 2 links\n0 duplicates\n2 new'
+    )
+  })
 })

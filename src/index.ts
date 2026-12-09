@@ -18,6 +18,7 @@ import { collectLinksListener } from './collector/collect-links.listener'
 import { startUsernameVerifier } from './collector/username-verifier'
 import { listCommand } from './owner/list.command'
 import { restoreNotification } from './owner/new-link-notification'
+import { expiredActions, reportExpiredListener } from './expired/report.command'
 import { registerBotListeners } from './utils/register-bot-listeners'
 import { registerMessageListeners } from './utils/register-message-listeners'
 import { processTerminateListener, setLaunchPromise } from './service/process-terminate-listeners'
@@ -63,8 +64,15 @@ async function main() {
 
   bot.catch((error, ctx) => console.error(`[bot] error on update ${ctx.update.update_id}:`, error))
   bot.use(privateOnly) // first: groups are left, nothing else runs for them
-  registerBotListeners([startListener, idListener, helpListener, listCommand, batchActions])
-  registerMessageListeners([decoupleListener, collectLinksListener])
+  registerBotListeners([
+    startListener,
+    idListener,
+    helpListener,
+    listCommand,
+    batchActions,
+    expiredActions,
+  ])
+  registerMessageListeners([reportExpiredListener, decoupleListener, collectLinksListener])
 
   const [cmdErr] = await to(setCommands())
   if (cmdErr) console.error('[bot] could not set commands:', cmdErr.message)

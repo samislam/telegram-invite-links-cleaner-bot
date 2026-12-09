@@ -29,6 +29,8 @@ import {
   resultText,
 } from '../cleaner/batch-report'
 import { fireAndForget } from '../utils/fire-and-forget'
+import { knownExpired } from '../expired/expired-links'
+import { setExpiredReaction } from '../expired/expired-marker'
 import {
   getContent,
   isCommand,
@@ -45,6 +47,7 @@ export interface BatchItem {
 
 interface Claim {
   id: number
+  key: string
   display: string
 }
 
@@ -101,7 +104,7 @@ export const claimLinks = async (chatId: number, items: BatchItem[]): Promise<Cl
             },
             select: { id: true },
           })
-          claims.push({ id: row.id, display: link.display })
+          claims.push({ id: row.id, key: link.key, display: link.display })
         } catch (err) {
           if (!isUniqueViolation(err)) throw err
         }
@@ -125,13 +128,20 @@ export const claimLinks = async (chatId: number, items: BatchItem[]): Promise<Cl
  *   writes again), and the caller must stop sending to this chat
  * Other failures (network, limiter gave up) keep the claim for the next start.
  */
-const sendClaim = async (telegram: Telegram, chatId: number, claim: Claim): Promise<SendResult> => {
+const sendClaim = async (
+  telegram: Telegram,
+  chatId: number,
+  claim: Claim,
+  expired: ReadonlySet<string>
+): Promise<SendResult> => {
   try {
     const sent = await telegram.sendMessage(chatId, claim.display)
     await prisma.processedLink.update({
       where: { id: claim.id },
       data: { messageId: sent.message_id },
     })
+    // a known expired link is still sent (it's new here), but marked 👻
+    if (expired.has(claim.key)) await setExpiredReaction(telegram, chatId, sent.message_id, true)
     return 'sent'
   } catch (err) {
     if (isChatDead(err)) return 'chat-dead'
@@ -158,7 +168,10 @@ export async function processBatch(telegram: Telegram, chatId: number, items: Ba
   for (const item of items) requestDelete(telegram, chatId, item.messageId)
   if (found === 0) return
 
-  const stats = { found, fresh: claims.length }
+  // known expired: distinct links of this batch the owner reported (new or already sent before)
+  const batchKeys = [...new Set(items.flatMap((item) => item.links.map((l) => l.key)))]
+  const expired = await knownExpired(batchKeys).catch(() => new Set<string>())
+  const stats = { found, fresh: claims.length, expired: expired.size }
 
   // queued after the deletion in the chat's FIFO lane → shows up once the originals are gone
   let status: { message_id: number } | null = null
@@ -180,7 +193,7 @@ export async function processBatch(telegram: Telegram, chatId: number, items: Ba
   // batch, and stops at the first sign the chat rejects us
   let failed = 0
   for (const claim of claims) {
-    const result = await sendClaim(telegram, chatId, claim)
+    const result = await sendClaim(telegram, chatId, claim, expired)
     if (result === 'chat-dead') {
       console.warn(`[clean] chat ${chatId} rejected the bot; remaining links kept in the outbox`)
       if (statusKey) await clearState(statusKey).catch(() => {})
@@ -257,8 +270,14 @@ const resumePass = async (telegram: Telegram, onlyChatId?: number) => {
       orderBy: { id: 'asc' },
     })
     if (pending.length) console.log(`[clean] re-sending ${pending.length} link(s) to ${chatId}`)
+    const expired = await knownExpired(pending.map((d) => d.link)).catch(() => new Set<string>())
     for (const doc of pending) {
-      const result = await sendClaim(telegram, chatId, { id: doc.id, display: doc.display })
+      const result = await sendClaim(
+        telegram,
+        chatId,
+        { id: doc.id, key: doc.link, display: doc.display },
+        expired
+      )
       if (result === 'chat-dead') break
     }
   }

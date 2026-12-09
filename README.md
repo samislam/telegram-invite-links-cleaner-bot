@@ -114,14 +114,41 @@ notification. It deletes itself after 60 s (or on Dismiss).
 Newest first, 10 per page; the buttons edit the same message. Only the owner sees `/list` in
 the command menu — anyone else typing it gets no reply.
 
+### Known expired links (owner reports them)
+
+A bot can't tell an invite is dead until someone says so, so the owner reports them:
+
+```
+/report_expired
+any text, links anywhere — repeats and junk are fine
+https://t.me/+AbC123xyz
+https://t.me/+Dead456xyz
+```
+
+(`/report-expired` typed by hand works too — Telegram commands can't contain "-", so the menu
+shows the underscore form.) The links are keyed exactly like the cleaner keys them.
+
+- Every message where the bot previously sent one of those links to someone gets a 👻 reaction
+  (Telegram only allows its fixed reaction list for bots — ❌ isn't on it). This runs in the
+  background, one call at a time through the rate limiter.
+- Each affected user gets **one** notification, however many links were reported:
+  "Found 13 known expired/banned links, they have been marked with 👻 for you…" `[ OK ]`.
+  While it's on screen, a later report edits it with the new total instead of sending another.
+- From then on, when someone sends a known expired link that's new in their chat, it's still
+  sent, marked 👻, and the result counts it: `4 known expired`.
+
+`/unreport_expired <links>` takes them off the list and removes the 👻 (no notifications).
+
 ### Commands
 
-| Command  | Who      | What                                                       |
-| -------- | -------- | ---------------------------------------------------------- |
-| `/start` | everyone | short intro                                                |
-| `/help`  | everyone | how to use it                                              |
-| `/id`    | everyone | replies with the chat id only (use it for `OWNER_USER_ID`) |
-| `/list`  | owner    | collected group/channel links                              |
+| Command             | Who      | What                                                       |
+| ------------------- | -------- | ---------------------------------------------------------- |
+| `/start`            | everyone | short intro                                                |
+| `/help`             | everyone | how to use it                                              |
+| `/id`               | everyone | replies with the chat id only (use it for `OWNER_USER_ID`) |
+| `/list`             | owner    | collected group/channel links                              |
+| `/report_expired`   | owner    | report the links in the message as expired / banned        |
+| `/unreport_expired` | owner    | take links off the expired list                            |
 
 Repeating the same command within 5 s gets no second reply.
 
