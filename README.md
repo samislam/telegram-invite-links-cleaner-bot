@@ -139,6 +139,10 @@ shows the underscore form.) The links are keyed exactly like the cleaner keys th
 
 `/unreport_expired <links>` takes them off the list and removes the 👻 (no notifications).
 
+Thousands of links? Send a `.txt` file instead: with `/report_expired` (or `/unreport_expired`)
+as its caption, or just the TGEngine app's export — Link checks → **Export dead links** shares
+`tgengine-expired-links.txt`, and the bot reports a file with that name without a caption.
+
 ### Commands
 
 | Command             | Who      | What                                                       |

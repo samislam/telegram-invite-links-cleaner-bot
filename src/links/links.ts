@@ -228,6 +228,25 @@ export const extractLinks = (
   return links
 }
 
+const PLAIN_TG_URL_RE =
+  /(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s<>"'()]+/gi
+
+/** Links in plain text with no entities (e.g. a .txt file), keyed exactly like extractLinks. */
+export const extractLinksFromPlainText = (
+  text: string,
+  opts: { onlyJoinLinks: boolean }
+): ExtractedLink[] => {
+  const seen = new Set<string>()
+  const links: ExtractedLink[] = []
+  for (const m of text.matchAll(PLAIN_TG_URL_RE)) {
+    const link = normalizeUrl(m[0], opts)
+    if (!link || seen.has(link.key)) continue
+    seen.add(link.key)
+    links.push(link)
+  }
+  return links
+}
+
 // ---------------------------------------------------------------------------------------------
 // Chat links (groups/channels) — what the owner's /list collects
 // ---------------------------------------------------------------------------------------------

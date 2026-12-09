@@ -7,10 +7,13 @@
  * Telegram command names can't contain "-" (only a-z, 0-9, _), so the menu shows the underscore
  * form; the hyphen form typed by hand works too. Links are taken from the message entities, like
  * the cleaner does, so they're keyed the same way.
+ *
+ * A .txt file works too (for thousands of links): send it with the command as its caption, or
+ * just send the TGEngine app's export ("tgengine-expired-links.txt") — that name means report.
  */
 import { bot } from '../lib/bot'
 import { env } from '../service/validate-env'
-import { extractLinks } from '../links/links'
+import { extractLinks, extractLinksFromPlainText, type ExtractedLink } from '../links/links'
 import { isOwner } from '../owner/is-owner'
 import { fireAndForget } from '../utils/fire-and-forget'
 import { getContent, type MessageListener } from '../utils/register-message-listeners'
@@ -25,6 +28,10 @@ import {
 
 const COMMAND_RE = /^\/(un)?report[-_]expired(?:@\w+)?(?=\s|$)/i
 
+/** The TGEngine app's "Export dead links" file: reported without needing a caption. */
+const EXPORT_FILE_RE = /^tgengine-expired-links.*\.txt$/i
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export const reportExpiredListener: MessageListener = async (ctx) => {
@@ -32,9 +39,37 @@ export const reportExpiredListener: MessageListener = async (ctx) => {
   const content = getContent(ctx.message)
   const text = content.text ?? content.caption ?? ''
   const match = COMMAND_RE.exec(text.trimStart())
-  if (!match) return
-  const unreport = !!match[1]
-  const links = extractLinks(content, { onlyJoinLinks: env.ONLY_JOIN_LINKS })
+  const doc = (
+    ctx.message as { document?: { file_id: string; file_name?: string; file_size?: number } }
+  ).document
+  const isExport = !!doc && EXPORT_FILE_RE.test(doc.file_name ?? '')
+  if (!match && !isExport) return
+  const unreport = !!match?.[1]
+  const opts = { onlyJoinLinks: env.ONLY_JOIN_LINKS }
+  const links: ExtractedLink[] = extractLinks(content, opts)
+  if (doc) {
+    try {
+      if ((doc.file_size ?? 0) > MAX_FILE_BYTES) throw new Error('file is larger than 10 MB')
+      const url = await ctx.telegram.getFileLink(doc.file_id)
+      const res = await fetch(url)
+      if (!res.ok) throw new Error(`download failed (${res.status})`)
+      const seen = new Set(links.map((l) => l.key))
+      for (const l of extractLinksFromPlainText(await res.text(), opts)) {
+        if (!seen.has(l.key)) {
+          seen.add(l.key)
+          links.push(l)
+        }
+      }
+    } catch (err) {
+      fireAndForget(
+        ctx.reply(`Couldn't read that file: ${(err as Error).message}`, {
+          reply_markup: okKeyboard,
+        }),
+        'expired'
+      )
+      return
+    }
+  }
   if (!links.length) {
     fireAndForget(
       ctx.reply(
