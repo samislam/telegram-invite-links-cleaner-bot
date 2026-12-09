@@ -7,7 +7,7 @@ export interface BatchStats {
   fresh: number
   /** Links that could not be posted. */
   failed?: number
-  /** Distinct links of the batch the owner reported as expired ("known expired"). */
+  /** Link occurrences of the batch the owner reported as expired — not sent at all. */
   expired?: number
 }
 
@@ -16,9 +16,9 @@ export const BATCH_OK = 'batch:ok'
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 const countLines = ({ found, fresh, expired = 0 }: BatchStats) => [
-  plural(found - fresh, 'duplicate'),
+  plural(found - fresh - expired, 'duplicate'),
   `${fresh} new`,
-  ...(expired > 0 ? [`${expired} known expired`] : []),
+  ...(expired > 0 ? [`${expired} known expired — not sent`] : []),
 ]
 
 export const processingText = () => '⏳ Processing...'

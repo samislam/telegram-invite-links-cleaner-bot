@@ -147,8 +147,8 @@ shows the underscore form.) The links are keyed exactly like the cleaner keys th
   It has **OK** and **🗑 Delete them** (deletes every message carrying a known expired link from that chat).
   Until the user answers, a later report deletes it and sends a new one with the running total (never a pile);
   OK / Delete them reset the count to zero.
-- From then on, when someone sends a known expired link that's new in their chat, it's still
-  sent, marked 👻, and the result counts it: `4 known expired`.
+- From then on, a known expired link someone sends is **not sent at all** (they'd only delete it);
+  the result counts it: `4 known expired — not sent`.
 
 `/unreport_expired <links>` takes them off the list and removes the 👻 (no notifications).
 

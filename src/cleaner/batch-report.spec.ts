@@ -26,7 +26,7 @@ describe('batch report texts', () => {
 
   test('result text with known expired links', () => {
     expect(resultText({ found: 19, fresh: 3, expired: 4 })).toBe(
-      '✅ Successfully processed 19 links\n16 duplicates\n3 new\n4 known expired'
+      '✅ Successfully processed 19 links\n12 duplicates\n3 new\n4 known expired — not sent'
     )
   })
 

@@ -16,6 +16,7 @@ beforeEach(async () => {
   await prisma.collectedLink.deleteMany()
   await prisma.processedLink.deleteMany()
   await prisma.botState.deleteMany()
+  await prisma.expiredLink.deleteMany()
 })
 
 const user = (id: number, extra: Partial<User> = {}): User => ({
@@ -279,5 +280,27 @@ describe('expired notification: one at a time, running total, reset on answer', 
     })
     await dismissExpiredNotification(tg, 7, 501)
     expect(await getState('expired-notif:7')).toBeNull()
+  })
+})
+
+describe('known expired links are not sent at all', () => {
+  test('a batch drops expired links (not claimed, not posted), counts them in the result', async () => {
+    await prisma.expiredLink.create({ data: { key: 't.me/+deadDEAD1234', display: 'x' } })
+    const sent: string[] = []
+    let next = 100
+    const tg = {
+      sendMessage: async (_c: number, text: string) => {
+        sent.push(text)
+        return { message_id: next++ }
+      },
+      editMessageText: async () => true,
+      deleteMessages: async () => true,
+      setMessageReaction: async () => true,
+    } as unknown as Telegram
+    await processBatch(tg, 42, [item(1, ['t.me/+deadDEAD1234', 't.me/+liveLIVE1234'])])
+    expect(sent).toContain('https://t.me/+liveLIVE1234')
+    expect(sent).not.toContain('https://t.me/+deadDEAD1234')
+    expect(await prisma.processedLink.count({ where: { link: 't.me/+deadDEAD1234' } })).toBe(0)
+    expect(sent.some((t) => t.includes('1 known expired — not sent'))).toBe(true)
   })
 })

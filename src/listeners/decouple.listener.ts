@@ -158,9 +158,17 @@ const sendClaim = async (
 export async function processBatch(telegram: Telegram, chatId: number, items: BatchItem[]) {
   const found = items.reduce((n, item) => n + item.links.length, 0)
 
+  // known expired / banned links are dropped right here: never sent (the user would only delete them), never recorded
+  const batchKeys = [...new Set(items.flatMap((item) => item.links.map((l) => l.key)))]
+  const expired = await knownExpired(batchKeys).catch(() => new Set<string>())
+  const kept = expired.size
+    ? items.map((item) => ({ ...item, links: item.links.filter((l) => !expired.has(l.key)) }))
+    : items
+  const expiredCount = found - kept.reduce((n, item) => n + item.links.length, 0)
+
   let claims: Claim[]
   try {
-    claims = await claimLinks(chatId, items)
+    claims = await claimLinks(chatId, kept)
   } catch (err) {
     console.error(`[clean] DB error in chat ${chatId}, batch kept:`, err)
     return
@@ -172,10 +180,7 @@ export async function processBatch(telegram: Telegram, chatId: number, items: Ba
   }
   if (found === 0) return
 
-  // known expired: distinct links of this batch the owner reported (new or already sent before)
-  const batchKeys = [...new Set(items.flatMap((item) => item.links.map((l) => l.key)))]
-  const expired = await knownExpired(batchKeys).catch(() => new Set<string>())
-  const stats = { found, fresh: claims.length, expired: expired.size }
+  const stats = { found, fresh: claims.length, expired: expiredCount }
 
   // queued after the deletion in the chat's FIFO lane → shows up once the originals are gone
   let status: { message_id: number } | null = null
@@ -276,6 +281,11 @@ const resumePass = async (telegram: Telegram, onlyChatId?: number) => {
     if (pending.length) console.log(`[clean] re-sending ${pending.length} link(s) to ${chatId}`)
     const expired = await knownExpired(pending.map((d) => d.link)).catch(() => new Set<string>())
     for (const doc of pending) {
+      if (expired.has(doc.link)) {
+        // reported expired while waiting in the outbox: not sent
+        await prisma.processedLink.deleteMany({ where: { id: doc.id } }).catch(() => {})
+        continue
+      }
       const result = await sendClaim(
         telegram,
         chatId,
