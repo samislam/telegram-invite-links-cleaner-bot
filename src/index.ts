@@ -20,6 +20,7 @@ import { jumpReplyListener, listCommand } from './owner/list.command'
 import { restoreNotification } from './owner/new-link-notification'
 import { expiredActions, reportExpiredListener } from './expired/report.command'
 import { registerBotListeners } from './utils/register-bot-listeners'
+import { importExpiredFile } from './expired/import-file'
 import { registerMessageListeners } from './utils/register-message-listeners'
 import { processTerminateListener, setLaunchPromise } from './service/process-terminate-listeners'
 import { privateOnly } from './service/private-only'
@@ -85,6 +86,9 @@ async function main() {
   await restoreNotification(bot.telegram)
   await cleanupStaleStatuses(bot.telegram)
   void resumeOutbox(bot.telegram)
+  void importExpiredFile(bot.telegram).catch((err) =>
+    console.error('[expired] import failed:', err)
+  )
   startUsernameVerifier(bot.telegram)
 
   const launched = bot.launch(headerLogs)
