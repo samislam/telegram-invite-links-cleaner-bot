@@ -16,6 +16,7 @@ export const startListener = () => {
       '- No non-link messages stay in our chat',
       '- Links in one message are split into separate messages',
       '- The original forwarder is removed',
+      '- Links known to be expired or banned get marked with 👻 every now and then, so you can spot and delete them',
       '',
       '*Practical steps:*',
       '',
