@@ -67,37 +67,40 @@ describe('renderListPage', () => {
     expect(text).toContain('unknown sender')
   })
 
-  test('pagination buttons', () => {
-    const first = renderListPage({
-      items: [item()],
-      page: 0,
-      total: 25,
-      timeZone: 'UTC',
-      processed: true,
-    })
-    expect(buttons(first)).toEqual([LIST_CB.noop, LIST_CB.page(1), LIST_CB.page(0), LIST_CB.close])
-    const middle = renderListPage({
-      items: [item()],
-      page: 1,
-      total: 25,
-      timeZone: 'UTC',
-      processed: true,
-    })
-    expect(buttons(middle)).toEqual([
+  test('pagination buttons: first / prev / jump / next / last', () => {
+    const opts = { items: [item()], total: 25, timeZone: 'UTC', processed: true }
+    expect(buttons(renderListPage({ ...opts, page: 0 }))).toEqual([
+      LIST_CB.jump,
+      LIST_CB.page(1),
+      LIST_CB.page(2),
       LIST_CB.page(0),
-      LIST_CB.noop,
+      LIST_CB.close,
+    ])
+    expect(buttons(renderListPage({ ...opts, page: 1 }))).toEqual([
+      LIST_CB.page(0),
+      LIST_CB.jump,
       LIST_CB.page(2),
       LIST_CB.page(1),
       LIST_CB.close,
     ])
-    const last = renderListPage({
+    expect(buttons(renderListPage({ ...opts, page: 2 }))).toEqual([
+      LIST_CB.page(0),
+      LIST_CB.page(1),
+      LIST_CB.jump,
+      LIST_CB.page(2),
+      LIST_CB.close,
+    ])
+  })
+
+  test('a single page: no jump', () => {
+    const r = renderListPage({
       items: [item()],
-      page: 2,
-      total: 25,
+      page: 0,
+      total: 3,
       timeZone: 'UTC',
       processed: true,
     })
-    expect(buttons(last)).toEqual([LIST_CB.page(1), LIST_CB.noop, LIST_CB.page(2), LIST_CB.close])
+    expect(buttons(r)).toEqual([LIST_CB.noop, LIST_CB.page(0), LIST_CB.close])
   })
 
   test('numbering continues across pages; empty state', () => {

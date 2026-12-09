@@ -19,7 +19,15 @@ import { onCooldown } from '../utils/command-cooldown'
 import { extractLinks, normalizeUrl, type ExtractedLink } from '../links/links'
 import { processBatch } from '../listeners/decouple.listener'
 import { isOwner } from './is-owner'
-import { LIST_CB, LIST_PAGE_SIZE, clampPage, renderListPage, type ListItem } from './list-render'
+import {
+  LIST_CB,
+  LIST_PAGE_SIZE,
+  clampPage,
+  renderListPage,
+  totalPages,
+  type ListItem,
+} from './list-render'
+import { getContent, type MessageListener } from '../utils/register-message-listeners'
 import { NOTIF_DISMISS, NOTIF_OPEN_LIST, dismissNotification } from './new-link-notification'
 
 export const loadPage = async (page: number) => {
@@ -114,6 +122,30 @@ const pageDisplays = async (page: number) => {
 
 const processing = new Set<number>()
 
+/** "Go to page": the prompt waiting for the owner's number, and the /list message it moves. */
+let pendingJump: { promptId: number; listId: number } | null = null
+
+/** The owner's reply to "which page?" — a bare number. Handled here; nothing else sees it. */
+export const jumpReplyListener: MessageListener = async (ctx) => {
+  if (!pendingJump || ctx.chat.type !== 'private' || !isOwner(ctx.from?.id)) return
+  const text = (getContent(ctx.message).text ?? '').trim()
+  const reply = (ctx.message as { reply_to_message?: { message_id: number } }).reply_to_message
+  if (!/^\d{1,6}$/.test(text) && reply?.message_id !== pendingJump.promptId) return
+  const { promptId, listId } = pendingJump
+  requestDelete(ctx.telegram, ctx.chat.id, ctx.message.message_id)
+  const n = Number(text)
+  if (!/^\d{1,6}$/.test(text) || n < 1) return true // not a number: keep waiting (the prompt stays)
+  pendingJump = null
+  requestDelete(ctx.telegram, ctx.chat.id, promptId)
+  const { text: body, reply_markup } = await loadPage(n - 1) // past the end → the last page
+  await ctx.telegram
+    .editMessageText(ctx.chat.id, listId, undefined, body, { ...MESSAGE_OPTS, reply_markup })
+    .catch((err) => {
+      if (!isNotModified(err)) console.error('[list] jump failed:', err)
+    })
+  return true
+}
+
 const MESSAGE_OPTS = { parse_mode: 'HTML', link_preview_options: { is_disabled: true } } as const
 
 const sendList = async (telegram: Telegram) => {
@@ -190,6 +222,26 @@ export const listCommand = () => {
         } finally {
           processing.delete(message.message_id)
         }
+      })(),
+      'list'
+    )
+  })
+
+  bot.action(LIST_CB.jump, (ctx) => {
+    if (!isOwner(ctx.from?.id)) return
+    fireAndForget(ctx.answerCbQuery(), 'list')
+    const message = ctx.callbackQuery.message
+    if (!message) return
+    fireAndForget(
+      (async () => {
+        const total = await prisma.collectedLink.count({ where: { status: 'verified' } })
+        if (pendingJump) requestDelete(ctx.telegram, message.chat.id, pendingJump.promptId)
+        const prompt = await ctx.telegram.sendMessage(
+          message.chat.id,
+          `🔢 Which page? Send a number from 1 to ${totalPages(total)}.`,
+          { reply_markup: { force_reply: true, input_field_placeholder: 'Page number' } }
+        )
+        pendingJump = { promptId: prompt.message_id, listId: message.message_id }
       })(),
       'list'
     )

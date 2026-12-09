@@ -9,7 +9,7 @@ export type MessageContext = NarrowedContext<Context<Update>, Update.MessageUpda
  * of a batch before fetching the next one, so listeners only claim work and enqueue API calls
  * (the rate limiter sends them) — they never wait for delivery.
  */
-export type MessageListener = (ctx: MessageContext) => Promise<void> | void
+export type MessageListener = (ctx: MessageContext) => Promise<void | boolean> | void | boolean
 
 export interface MessageContent {
   text?: string
@@ -53,7 +53,7 @@ export function registerMessageListeners(listeners: MessageListener[]) {
   bot.on('message', async (ctx) => {
     for (const fn of listeners) {
       try {
-        await fn(ctx)
+        if ((await fn(ctx)) === true) break // handled: the remaining listeners don't see it
       } catch (err) {
         console.error('Error in message listener:', err)
       }

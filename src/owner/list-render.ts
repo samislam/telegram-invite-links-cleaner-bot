@@ -9,6 +9,7 @@ export const LIST_CB = {
   pageRe: /^list:p:(\d+)$/,
   process: (n: number) => `list:proc:${n}`,
   processRe: /^list:proc:(\d+)$/,
+  jump: 'list:jump',
   close: 'list:close',
   noop: 'list:noop',
 } as const
@@ -114,9 +115,15 @@ export const renderListPage = (args: {
     : '<i>No links collected yet.</i>'
 
   const nav = []
-  if (page > 0) nav.push({ text: '◀️ Prev', callback_data: LIST_CB.page(page - 1) })
-  nav.push({ text: `${page + 1}/${pages}`, callback_data: LIST_CB.noop })
-  if (page < pages - 1) nav.push({ text: 'Next ▶️', callback_data: LIST_CB.page(page + 1) })
+  if (page > 1) nav.push({ text: '⏮ 1', callback_data: LIST_CB.page(0) })
+  if (page > 0) nav.push({ text: '◀️', callback_data: LIST_CB.page(page - 1) })
+  // the page counter: tap it to type a page number (only worth it with more than one page)
+  nav.push({
+    text: pages > 1 ? `${page + 1}/${pages} 🔢` : `${page + 1}/${pages}`,
+    callback_data: pages > 1 ? LIST_CB.jump : LIST_CB.noop,
+  })
+  if (page < pages - 1) nav.push({ text: '▶️', callback_data: LIST_CB.page(page + 1) })
+  if (page < pages - 2) nav.push({ text: `${pages} ⏭`, callback_data: LIST_CB.page(pages - 1) })
 
   return {
     text: `${header}\n\n${body}`,

@@ -16,7 +16,7 @@ import {
 } from './listeners/decouple.listener'
 import { collectLinksListener } from './collector/collect-links.listener'
 import { startUsernameVerifier } from './collector/username-verifier'
-import { listCommand } from './owner/list.command'
+import { jumpReplyListener, listCommand } from './owner/list.command'
 import { restoreNotification } from './owner/new-link-notification'
 import { expiredActions, reportExpiredListener } from './expired/report.command'
 import { registerBotListeners } from './utils/register-bot-listeners'
@@ -72,7 +72,12 @@ async function main() {
     batchActions,
     expiredActions,
   ])
-  registerMessageListeners([reportExpiredListener, decoupleListener, collectLinksListener])
+  registerMessageListeners([
+    jumpReplyListener,
+    reportExpiredListener,
+    decoupleListener,
+    collectLinksListener,
+  ])
 
   const [cmdErr] = await to(setCommands())
   if (cmdErr) console.error('[bot] could not set commands:', cmdErr.message)

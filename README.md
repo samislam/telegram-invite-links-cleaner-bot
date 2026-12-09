@@ -114,6 +114,9 @@ notification. It deletes itself after 60 s (or on Dismiss).
 Newest first, 10 per page; the buttons edit the same message. Only the owner sees `/list` in
 the command menu — anyone else typing it gets no reply.
 
+Paging: ⏮ first · ◀️ · **n/N 🔢** · ▶️ · last ⏭. Tap the page counter and send a page number to jump
+straight there (the prompt and your number are cleaned up).
+
 **📤 Process this page** works as if you copied the page and pasted it to the bot: its links go
 through the cleaner in your chat — only the new ones are sent, duplicates are skipped, and you get
 the usual result. Once every link on a page is in your chat, the page shows **✅ processed** and
