@@ -20,7 +20,9 @@ import { getContent, type MessageListener } from '../utils/register-message-list
 import { okKeyboard } from '../cleaner/batch-report'
 import { reportExpired, unreportExpired, EXPIRED_REACTION } from './expired-links'
 import {
+  deleteExpiredMessages,
   dismissExpiredNotification,
+  EXPIRED_NOTIF_DELETE,
   EXPIRED_NOTIF_OK,
   markEverywhere,
   planMarking,
@@ -135,5 +137,14 @@ export const expiredActions = () => {
     fireAndForget(ctx.answerCbQuery(), 'expired')
     const message = ctx.callbackQuery.message
     if (message) void dismissExpiredNotification(ctx.telegram, message.chat.id, message.message_id)
+  })
+  bot.action(EXPIRED_NOTIF_DELETE, (ctx) => {
+    fireAndForget(ctx.answerCbQuery('Deleting them…'), 'expired')
+    const message = ctx.callbackQuery.message
+    if (message) {
+      void deleteExpiredMessages(ctx.telegram, message.chat.id, message.message_id).catch((err) =>
+        console.error('[expired] delete failed:', err)
+      )
+    }
   })
 }

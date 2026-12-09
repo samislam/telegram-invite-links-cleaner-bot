@@ -219,6 +219,7 @@ describe('marking known expired links: deleted messages, blocked users', () => {
         return { message_id: 900 + chatId }
       },
       editMessageText: async () => true,
+      deleteMessages: async () => true,
     } as unknown as Telegram
 
     await markEverywhere(tg, keys, true, true)
@@ -233,5 +234,41 @@ describe('marking known expired links: deleted messages, blocked users', () => {
     await markEverywhere(tg, keys, true, false)
     expect(reacted).not.toContain('1/11')
     expect(reacted).not.toContain('3/30')
+  })
+})
+
+describe('expired notification: one at a time, running total, reset on answer', () => {
+  test('a second report replaces the unanswered notification with the sum; OK resets the count', async () => {
+    const { markEverywhere, dismissExpiredNotification } =
+      await import('../src/expired/expired-marker')
+    for (const [m, link] of [
+      [10, 'a'],
+      [11, 'b'],
+      [12, 'c'],
+    ] as const) {
+      await prisma.processedLink.create({
+        data: { chatId: 7n, link: `t.me/+${link}xxxxxxxxx`, display: 'x', messageId: m },
+      })
+    }
+    const sent: string[] = []
+    let next = 500
+    const tg = {
+      setMessageReaction: async () => true,
+      sendMessage: async (_c: number, text: string) => {
+        sent.push(text)
+        return { message_id: next++ }
+      },
+      deleteMessages: async () => true,
+    } as unknown as Telegram
+    await markEverywhere(tg, ['t.me/+axxxxxxxxx'], true, true)
+    await markEverywhere(tg, ['t.me/+bxxxxxxxxx', 't.me/+cxxxxxxxxx'], true, true)
+    expect(sent[0]).toContain('Found 1 ')
+    expect(sent[1]).toContain('Found 3 ') // 1 + 2, the first one replaced
+    expect(await getState<{ count: number; messageId: number }>('expired-notif:7')).toMatchObject({
+      count: 3,
+      messageId: 501,
+    })
+    await dismissExpiredNotification(tg, 7, 501)
+    expect(await getState('expired-notif:7')).toBeNull()
   })
 })

@@ -144,7 +144,9 @@ shows the underscore form.) The links are keyed exactly like the cleaner keys th
   background, one call at a time through the rate limiter.
 - Each affected user gets **one** notification, however many links were reported:
   "Found 13 known expired/banned links, they have been marked with 👻 for you…" `[ OK ]`.
-  While it's on screen, a later report edits it with the new total instead of sending another.
+  It has **OK** and **🗑 Delete them** (deletes every message carrying a known expired link from that chat).
+  Until the user answers, a later report deletes it and sends a new one with the running total (never a pile);
+  OK / Delete them reset the count to zero.
 - From then on, when someone sends a known expired link that's new in their chat, it's still
   sent, marked 👻, and the result counts it: `4 known expired`.
 

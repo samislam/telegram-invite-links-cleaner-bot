@@ -133,36 +133,80 @@ export const markEverywhere = async (
 const notifText = (count: number) =>
   [
     `Found ${count} known expired/banned link${count === 1 ? '' : 's'}, ${count === 1 ? 'it has' : 'they have'} been marked with ${EXPIRED_REACTION} for you.`,
-    'You can select and delete them to keep our chat clean if you want <3',
+    'Tap “Delete them” to remove them and keep our chat clean <3',
   ].join('\n')
 
-const okKeyboard = { inline_keyboard: [[{ text: 'OK', callback_data: EXPIRED_NOTIF_OK }]] }
+export const EXPIRED_NOTIF_DELETE = 'expired:delete'
 
-/** One notification per chat: edit the one on screen (new total) or send a fresh one. */
+const notifKeyboard = {
+  inline_keyboard: [
+    [
+      { text: 'OK', callback_data: EXPIRED_NOTIF_OK },
+      { text: '🗑 Delete them', callback_data: EXPIRED_NOTIF_DELETE },
+    ],
+  ],
+}
+
+/**
+ * One notification per chat, never a pile: if the last one is still there (not answered with OK / Delete them),
+ * it's deleted and a new one with the running total is sent (it lands at the bottom, where it's seen). OK or
+ * Delete them resets the count — the next report starts from zero.
+ */
 const notifyUser = async (telegram: Telegram, chatId: number, newlyMarked: number) => {
   const key = `${NOTIF_PREFIX}${chatId}`
   const current = await getState<NotifState>(key)
-  if (current) {
-    const count = current.count + newlyMarked
-    try {
-      await telegram.editMessageText(chatId, current.messageId, undefined, notifText(count), {
-        reply_markup: okKeyboard,
-      })
-      await setState(key, { messageId: current.messageId, count })
-      return
-    } catch (err) {
-      if (err instanceof ChatBlockedError || isChatRejection(err)) return // blocked us: nobody to tell
-      // the notification itself was deleted: send a fresh one below
-    }
-  }
+  const count = (current?.count ?? 0) + newlyMarked
+  if (current) requestDelete(telegram, chatId, current.messageId) // already gone: fine
   try {
-    const msg = await telegram.sendMessage(chatId, notifText(newlyMarked), {
-      reply_markup: okKeyboard,
+    const msg = await telegram.sendMessage(chatId, notifText(count), {
+      reply_markup: notifKeyboard,
     })
-    await setState(key, { messageId: msg.message_id, count: newlyMarked })
+    await setState(key, { messageId: msg.message_id, count })
   } catch (err) {
+    if (err instanceof ChatBlockedError || isChatRejection(err)) {
+      await clearState(key).catch(() => {}) // blocked us: nobody to tell
+      return
+    }
     console.warn(`[expired] could not notify ${chatId}: ${String(err)}`)
   }
+}
+
+/**
+ * "Delete them": every message where the bot sent this user a known expired / banned link is deleted from the
+ * chat (they're remembered as gone, never reacted to again), then the notification goes and the count resets.
+ * Returns how many were deleted.
+ */
+export const deleteExpiredMessages = async (
+  telegram: Telegram,
+  chatId: number,
+  notificationId: number
+) => {
+  const expiredKeys = (await prisma.expiredLink.findMany({ select: { key: true } })).map(
+    (e) => e.key
+  )
+  let deleted = 0
+  for (let i = 0; i < expiredKeys.length; i += 500) {
+    const rows = await prisma.processedLink.findMany({
+      where: {
+        chatId: BigInt(chatId),
+        messageId: { gt: 0 },
+        link: { in: expiredKeys.slice(i, i + 500) },
+      },
+      select: { id: true, messageId: true },
+    })
+    for (const r of rows) {
+      requestDelete(telegram, chatId, r.messageId!)
+      deleted++
+    }
+    if (rows.length) {
+      await prisma.processedLink.updateMany({
+        where: { id: { in: rows.map((r) => r.id) } },
+        data: { messageId: MESSAGE_GONE },
+      })
+    }
+  }
+  await dismissExpiredNotification(telegram, chatId, notificationId)
+  return deleted
 }
 
 /** "OK" on the notification: delete it (the next report sends a fresh one). */
@@ -172,7 +216,6 @@ export const dismissExpiredNotification = async (
   messageId: number
 ) => {
   const key = `${NOTIF_PREFIX}${chatId}`
-  const current = await getState<NotifState>(key)
-  if (current?.messageId === messageId) await clearState(key).catch(() => {})
+  await clearState(key).catch(() => {}) // answered: the next notification counts from zero
   requestDelete(telegram, chatId, messageId)
 }
