@@ -159,4 +159,17 @@ describe('renderListPage', () => {
     expect(buttons(r)).not.toContain(LIST_CB.process(0))
     expect(r.text).not.toContain('✅')
   })
+
+  test('Next to process jumps to the first open page (not shown when already there)', () => {
+    const base = { items: [item()], total: 50, timeZone: 'UTC', processed: true }
+    expect(buttons(renderListPage({ ...base, page: 0, firstOpen: 3 }))).toContain(LIST_CB.page(3))
+    const here = renderListPage({ ...base, page: 3, firstOpen: 3, processed: false })
+    expect(here.reply_markup.inline_keyboard.flat().some((b) => b.text.startsWith('⏩'))).toBe(
+      false
+    )
+    const none = renderListPage({ ...base, page: 0, firstOpen: -1 })
+    expect(none.reply_markup.inline_keyboard.flat().some((b) => b.text.startsWith('⏩'))).toBe(
+      false
+    )
+  })
 })

@@ -117,6 +117,9 @@ the command menu — anyone else typing it gets no reply.
 Paging: ⏮ first · ◀️ · **n/N 🔢** · ▶️ · last ⏭. Tap the page counter and send a page number to jump
 straight there (the prompt and your number are cleaned up).
 
+**⏩ Next to process: page N** jumps to the first page (from the newest) that still has a link not in
+your chat — carry on where you stopped.
+
 **📤 Process this page** works as if you copied the page and pasted it to the bot: its links go
 through the cleaner in your chat — only the new ones are sent, duplicates are skipped, and you get
 the usual result. Once every link on a page is in your chat, the page shows **✅ processed** and
@@ -153,6 +156,11 @@ the bot — it runs the same flow at startup, sends you the summary and renames 
 Thousands of links? Send a `.txt` file instead: with `/report_expired` (or `/unreport_expired`)
 as its caption, or just the TGEngine app's export — Link checks → **Export dead links** shares
 `tgengine-expired-links.txt`, and the bot reports a file with that name without a caption.
+
+### `/separator`
+
+Alone: the bot posts a separator line (`━━━━━━━━━━━━━━━━━━`) and the command disappears. With text after it
+(line breaks fine): your message stays exactly as sent — not cleaned, not processed, links in it untouched.
 
 ### Commands
 

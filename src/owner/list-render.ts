@@ -103,6 +103,8 @@ export const renderListPage = (args: {
   timeZone: string
   /** Every link on this page is already in the owner's chat → ✅, no Process button. */
   processed?: boolean
+  /** The first page still to process (-1 / undefined: none) — a button jumps there. */
+  firstOpen?: number
 }): { text: string; reply_markup: InlineKeyboardMarkup } => {
   const { items, total, timeZone } = args
   const pages = totalPages(total)
@@ -132,6 +134,16 @@ export const renderListPage = (args: {
         nav,
         ...(items.length && !done
           ? [[{ text: '📤 Process this page', callback_data: LIST_CB.process(page) }]]
+          : []),
+        ...(args.firstOpen !== undefined && args.firstOpen >= 0 && args.firstOpen !== page
+          ? [
+              [
+                {
+                  text: `⏩ Next to process: page ${args.firstOpen + 1}`,
+                  callback_data: LIST_CB.page(args.firstOpen),
+                },
+              ],
+            ]
           : []),
         [
           { text: '🔄 Refresh', callback_data: LIST_CB.page(page) },

@@ -7,6 +7,10 @@ const PUBLIC_COMMANDS: BotCommand[] = [
   { command: 'start', description: 'Start the bot' },
   { command: 'help', description: 'Get help about the bot' },
   { command: 'id', description: 'Show this chat id' },
+  {
+    command: 'separator',
+    description: 'A separator line — or send text after it to keep that text as is',
+  },
 ]
 
 /** Only the owner's chat gets /list in its command menu. */

@@ -71,7 +71,36 @@ export const loadPage = async (page: number) => {
     total,
     timeZone: env.OWNER_TIMEZONE,
     processed: inChat >= keys.length,
+    firstOpen: await firstOpenPage(),
   })
+}
+
+/**
+ * The first page (from the newest) that still has a link not in the owner's chat — where to carry on.
+ * -1 when every page is processed.
+ */
+const firstOpenPage = async (): Promise<number> => {
+  const rows = await prisma.collectedLink.findMany({
+    where: { status: 'verified' },
+    orderBy: [{ firstSeenAt: 'desc' }, { id: 'desc' }],
+    select: { display: true },
+  })
+  if (!rows.length) return -1
+  const inChat = new Set(
+    (
+      await prisma.processedLink.findMany({
+        where: { chatId: BigInt(env.OWNER_USER_ID) },
+        select: { link: true },
+      })
+    ).map((r) => r.link)
+  )
+  for (let start = 0; start < rows.length; start += LIST_PAGE_SIZE) {
+    const keys = pageLinks(rows.slice(start, start + LIST_PAGE_SIZE).map((r) => r.display)).map(
+      (l) => l.key
+    )
+    if (keys.some((k) => !inChat.has(k))) return start / LIST_PAGE_SIZE
+  }
+  return -1
 }
 
 /** The page's links keyed exactly as the cleaner would key them if pasted. */

@@ -21,6 +21,7 @@ import { restoreNotification } from './owner/new-link-notification'
 import { expiredActions, reportExpiredListener } from './expired/report.command'
 import { registerBotListeners } from './utils/register-bot-listeners'
 import { importExpiredFile } from './expired/import-file'
+import { separatorListener } from './listeners/separator.listener'
 import { registerMessageListeners } from './utils/register-message-listeners'
 import { processTerminateListener, setLaunchPromise } from './service/process-terminate-listeners'
 import { privateOnly } from './service/private-only'
@@ -74,6 +75,7 @@ async function main() {
     expiredActions,
   ])
   registerMessageListeners([
+    separatorListener,
     jumpReplyListener,
     reportExpiredListener,
     decoupleListener,
