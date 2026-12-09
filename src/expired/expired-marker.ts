@@ -7,7 +7,8 @@
  * - The user notification is a single message per chat: while one is on screen, a later report
  *   edits it with the new total instead of sending another. "OK" deletes it.
  */
-import type { Telegram } from 'telegraf'
+import { TelegramError, type Telegram } from 'telegraf'
+import { ChatBlockedError, isChatRejection } from '../telegram/rate-limiter'
 import { prisma } from '../db/prisma'
 import { clearState, getState, setState } from '../db/bot-state'
 import { requestDelete } from '../telegram/batched-deleter'
@@ -21,12 +22,18 @@ interface NotifState {
   count: number
 }
 
-/** The bot's sent messages carrying these links, per chat. */
+/**
+ * ProcessedLink.messageId for a bot message the user deleted: never reacted to / counted again. Not null —
+ * null means "still in the outbox" (it would be sent again).
+ */
+export const MESSAGE_GONE = -1
+
+/** The bot's sent messages carrying these links, per chat (deleted ones left out). */
 const messagesWith = async (keys: readonly string[]) => {
   const byChat = new Map<number, number[]>()
   if (!keys.length) return byChat
   const rows = await prisma.processedLink.findMany({
-    where: { link: { in: [...keys] }, messageId: { not: null } },
+    where: { link: { in: [...keys] }, messageId: { gt: 0 } },
     select: { chatId: true, messageId: true },
     orderBy: { id: 'asc' },
   })
@@ -39,26 +46,47 @@ const messagesWith = async (keys: readonly string[]) => {
   return byChat
 }
 
-/** React 👻 to one message (or clear its reaction). False if Telegram refused (e.g. deleted). */
+/** Telegram says this message doesn't exist (the user deleted it). */
+const isMessageGone = (err: unknown) =>
+  err instanceof TelegramError &&
+  err.code === 400 &&
+  /message (to react )?not found|MESSAGE_ID_INVALID|message to react/i.test(err.description)
+
+/**
+ * React 👻 to one message (or clear its reaction):
+ * - `ok`: done
+ * - `gone`: the user deleted that message → remembered (never tried or counted again)
+ * - `chat-dead`: the user blocked the bot / the chat is gone → stop with this chat (no notification)
+ * - `failed`: anything else (tried again on a later report)
+ */
 export const setExpiredReaction = async (
   telegram: Telegram,
   chatId: number,
   messageId: number,
   on: boolean
-): Promise<boolean> => {
+): Promise<'ok' | 'gone' | 'chat-dead' | 'failed'> => {
   try {
     await telegram.setMessageReaction(
       chatId,
       messageId,
       on ? [{ type: 'emoji', emoji: EXPIRED_REACTION }] : []
     )
-    return true
+    return 'ok'
   } catch (err) {
-    // the user deleted it, blocked the bot, … — nothing to do for this one
+    if (err instanceof ChatBlockedError || isChatRejection(err)) return 'chat-dead'
+    if (isMessageGone(err)) {
+      await prisma.processedLink
+        .updateMany({
+          where: { chatId: BigInt(chatId), messageId },
+          data: { messageId: MESSAGE_GONE },
+        })
+        .catch(() => {})
+      return 'gone'
+    }
     console.warn(
       `[expired] reaction ${on ? 'on' : 'off'} failed in ${chatId}/${messageId}: ${String(err)}`
     )
-    return false
+    return 'failed'
   }
 }
 
@@ -88,8 +116,17 @@ export const markEverywhere = async (
   const byChat = await messagesWith(keys)
   for (const [chatId, ids] of byChat) {
     let marked = 0
-    for (const id of ids) if (await setExpiredReaction(telegram, chatId, id, on)) marked++
-    if (on && notify && marked > 0) await notifyUser(telegram, chatId, marked)
+    let dead = false
+    for (const id of ids) {
+      const r = await setExpiredReaction(telegram, chatId, id, on)
+      if (r === 'ok') marked++
+      else if (r === 'chat-dead') {
+        dead = true // blocked us / chat gone: no more calls here, and no notification
+        break
+      }
+    }
+    // only messages really marked count: deleted ones aren't mentioned; nothing marked → no notification
+    if (on && notify && marked > 0 && !dead) await notifyUser(telegram, chatId, marked)
   }
 }
 
@@ -113,8 +150,9 @@ const notifyUser = async (telegram: Telegram, chatId: number, newlyMarked: numbe
       })
       await setState(key, { messageId: current.messageId, count })
       return
-    } catch {
-      // gone (user deleted it): send a fresh one below
+    } catch (err) {
+      if (err instanceof ChatBlockedError || isChatRejection(err)) return // blocked us: nobody to tell
+      // the notification itself was deleted: send a fresh one below
     }
   }
   try {

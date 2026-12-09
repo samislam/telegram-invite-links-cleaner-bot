@@ -142,7 +142,8 @@ const sendClaim = async (
       data: { messageId: sent.message_id },
     })
     // a known expired link is still sent (it's new here), but marked 👻
-    if (expired.has(claim.key)) await setExpiredReaction(telegram, chatId, sent.message_id, true)
+    if (expired.has(claim.key))
+      void (await setExpiredReaction(telegram, chatId, sent.message_id, true))
     return 'sent'
   } catch (err) {
     if (isChatDead(err)) return 'chat-dead'

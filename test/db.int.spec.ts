@@ -183,3 +183,55 @@ describe('collector + /list', () => {
     expect(page.text).toContain('@sara')
   })
 })
+
+describe('marking known expired links: deleted messages, blocked users', () => {
+  const tgErr = (code: number, description: string) =>
+    new TelegramError({ ok: false, error_code: code, description } as never)
+
+  test('a deleted bot message is skipped, remembered, and not mentioned; a blocked chat stops with no notification', async () => {
+    const { markEverywhere, MESSAGE_GONE } = await import('../src/expired/expired-marker')
+    const key = 't.me/+deadDEADdead1'
+    // chat 1: two bot messages, the user deleted #11 · chat 2: the user blocked the bot · chat 3: everything deleted
+    for (const [chatId, messageId] of [
+      [1, 10],
+      [1, 11],
+      [2, 20],
+      [2, 21],
+      [3, 30],
+    ]) {
+      await prisma.processedLink.create({
+        data: { chatId: BigInt(chatId), link: `${key}-${messageId}`, display: 'x', messageId },
+      })
+    }
+    const keys = [10, 11, 20, 21, 30].map((m) => `${key}-${m}`)
+    const reacted: string[] = []
+    const sent: number[] = []
+    const tg = {
+      setMessageReaction: async (chatId: number, messageId: number) => {
+        reacted.push(`${chatId}/${messageId}`)
+        if (messageId === 11 || messageId === 30)
+          throw tgErr(400, 'Bad Request: message to react not found')
+        if (chatId === 2) throw tgErr(403, 'Forbidden: bot was blocked by the user')
+        return true
+      },
+      sendMessage: async (chatId: number) => {
+        sent.push(chatId)
+        return { message_id: 900 + chatId }
+      },
+      editMessageText: async () => true,
+    } as unknown as Telegram
+
+    await markEverywhere(tg, keys, true, true)
+    expect(reacted).toEqual(['1/10', '1/11', '2/20', '3/30']) // chat 2 stopped after the first refusal
+    expect(sent).toEqual([1]) // only chat 1 hears about it (1 marked); blocked + all-deleted chats: nothing
+    expect(await getState<{ count: number }>('expired-notif:1')).toMatchObject({ count: 1 })
+    const gone = await prisma.processedLink.findMany({ where: { messageId: MESSAGE_GONE } })
+    expect(gone.map((g) => g.link).sort()).toEqual([`${key}-11`, `${key}-30`])
+
+    // a later report never touches the deleted ones again
+    reacted.length = 0
+    await markEverywhere(tg, keys, true, false)
+    expect(reacted).not.toContain('1/11')
+    expect(reacted).not.toContain('3/30')
+  })
+})
